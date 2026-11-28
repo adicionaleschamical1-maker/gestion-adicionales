@@ -625,7 +625,8 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
-def _pdf_safe(valor) -> str:
+
+            def _pdf_safe(valor) -> str:
     txt = "" if valor is None else str(valor)
     txt = (
         txt.replace("🟢", "[OK] ")
@@ -655,6 +656,20 @@ def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str) -> pd.DataFrame:
     df_copia = df_copia.sort_values(by="_orden_fecha", ascending=True, kind="mergesort").drop(columns=["_orden_fecha"])
     return df_copia
 
+def _alto_multilinea(pdf: FPDF, texto: str, ancho: float, alto_linea: float) -> float:
+    txt = _pdf_safe(texto).strip()
+    if not txt:
+        return alto_linea
+    lineas = pdf.multi_cell(ancho, alto_linea, txt, dry_run=True, output="LINES")
+    return max(alto_linea, len(lineas) * alto_linea)
+
+def _celda_ajustada(pdf: FPDF, x: float, y: float, ancho: float, alto_fila: float, alto_linea: float, texto: str, align: str = "L", fill: bool = False):
+    if fill:
+        pdf.rect(x, y, ancho, alto_fila, "F")
+    pdf.rect(x, y, ancho, alto_fila, "D")
+    pdf.set_xy(x + 1, y + 0.8)
+    pdf.multi_cell(max(1.0, ancho - 2), alto_linea, _pdf_safe(texto), border=0, align=align)
+
 def generar_pdf_consolidado(
     df_servicios: pd.DataFrame,
     df_asist: pd.DataFrame = None,
@@ -675,7 +690,6 @@ def generar_pdf_consolidado(
     col_est_cent = next((c for c in df_servicios.columns if "Estado Central" in str(c)), "Estado Central")
 
     # --- HOJA 1 (HORIZONTAL): PLANILLA RESUMEN PARA IMPRIMIR Y TACHAR ---
-    # Ancho A4 apaisado = 297 mm; con márgenes de 10 mm -> ancho útil = 277 mm
     pdf.set_margins(10, 10, 10)
     pdf.add_page(orientation="L")
     reg_cab = _pdf_safe(str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else "")
@@ -696,24 +710,25 @@ def generar_pdf_consolidado(
     pdf.ln(4)
 
     # Columnas suman 277 mm: 11 + 36 + 22 + 38 + 126 + 24 + 20 = 277
+    anchos_h1 = [11, 36, 22, 38, 126, 24, 20]
+    headers_h1 = ["[ ]", "ID Servicio", "Fecha", "Dependencia", "Evento / Predio", "Monto", "Asist."]
+    aligs_h1 = ["C", "L", "L", "L", "L", "R", "C"]
+
     pdf.set_font("helvetica", "B", 8)
     pdf.set_fill_color(0, 32, 96)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(11, 7, "[ ]", 1, 0, "C", True)
-    pdf.cell(36, 7, " ID Servicio", 1, 0, "L", True)
-    pdf.cell(22, 7, " Fecha", 1, 0, "L", True)
-    pdf.cell(38, 7, " Dependencia", 1, 0, "L", True)
-    pdf.cell(126, 7, " Evento / Predio", 1, 0, "L", True)
-    pdf.cell(24, 7, " Monto", 1, 0, "R", True)
-    pdf.cell(20, 7, " Asist.", 1, 1, "C", True)
+    for w_col, h_txt, al in zip(anchos_h1, headers_h1, aligs_h1):
+        pdf.cell(w_col, 7, f" {h_txt}" if al == "L" else h_txt, 1, 0, al, True)
+    pdf.ln(7)
     pdf.set_text_color(0, 0, 0)
 
     pdf.set_font("helvetica", "", 8)
+    alto_lin_h1 = 4.5
     for _, r in df_servicios.iterrows():
-        id_s = _pdf_safe(str(r.get(COL_ID_SERV, "")))
-        fec_s = _pdf_safe(str(r.get(COL_FECHA, "")))
-        dep_s = _pdf_safe(str(r.get(COL_DEP, "")))
-        ev_txt = _pdf_safe(f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -"))
+        id_s = str(r.get(COL_ID_SERV, ""))
+        fec_s = str(r.get(COL_FECHA, ""))
+        dep_s = str(r.get(COL_DEP, ""))
+        ev_txt = f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -")
         n_asist = int(conteo_asist.get(str(r.get(COL_ID_SERV, "")).strip(), 0))
         asist_txt = f"{n_asist} ef." if n_asist > 0 else "Pend."
 
@@ -725,15 +740,31 @@ def generar_pdf_consolidado(
                 m_val = float(m_raw or 0)
             monto_txt = f"${m_val:,.0f}"
         except Exception:
-            monto_txt = _pdf_safe(str(r.get("Monto Total", "")))
+            monto_txt = str(r.get("Monto Total", ""))
 
-        pdf.cell(11, 7, "[  ]", 1, 0, "C")
-        pdf.cell(36, 7, f" {id_s}", 1, 0, "L")
-        pdf.cell(22, 7, f" {fec_s}", 1, 0, "L")
-        pdf.cell(38, 7, f" {dep_s}", 1, 0, "L")
-        pdf.cell(126, 7, f" {ev_txt}", 1, 0, "L")
-        pdf.cell(24, 7, f"{monto_txt} ", 1, 0, "R")
-        pdf.cell(20, 7, asist_txt, 1, 1, "C")
+        vals_fila = ["[  ]", id_s, fec_s, dep_s, ev_txt, monto_txt, asist_txt]
+        alto_fila = max(
+            7.0,
+            max(_alto_multilinea(pdf, v, w_c - 2, alto_lin_h1) + 1.6 for v, w_c in zip(vals_fila, anchos_h1)),
+        )
+
+        if pdf.get_y() + alto_fila > pdf.h - 12:
+            pdf.add_page(orientation="L")
+            pdf.set_font("helvetica", "B", 8)
+            pdf.set_fill_color(0, 32, 96)
+            pdf.set_text_color(255, 255, 255)
+            for w_col, h_txt, al in zip(anchos_h1, headers_h1, aligs_h1):
+                pdf.cell(w_col, 7, f" {h_txt}" if al == "L" else h_txt, 1, 0, al, True)
+            pdf.ln(7)
+            pdf.set_text_color(0, 0, 0)
+            pdf.set_font("helvetica", "", 8)
+
+        x_curr = pdf.get_x()
+        y_curr = pdf.get_y()
+        for v, w_col, al in zip(vals_fila, anchos_h1, aligs_h1):
+            _celda_ajustada(pdf, x_curr, y_curr, w_col, alto_fila, alto_lin_h1, v, align=al, fill=False)
+            x_curr += w_col
+        pdf.set_xy(10, y_curr + alto_fila)
 
     # --- DETALLE + ASISTENCIA + COMPROBANTE POR CADA SERVICIO (VERTICAL) ---
     pdf.set_margins(10, 10, 10)
@@ -748,11 +779,29 @@ def generar_pdf_consolidado(
         pdf.ln(1)
 
         def fila_d(lbl, val):
+            w_lbl = 42.0
+            w_val = 148.0
+            alto_lin = 5.0
+            pdf.set_font("helvetica", "B", 9)
+            alt_l = _alto_multilinea(pdf, lbl, w_lbl - 2, alto_lin) + 1.6
+            pdf.set_font("helvetica", "", 9)
+            alt_v = _alto_multilinea(pdf, val, w_val - 2, alto_lin) + 1.6
+            alto_fila = max(6.5, alt_l, alt_v)
+
+            if pdf.get_y() + alto_fila > pdf.h - 14:
+                pdf.add_page(orientation="P")
+
+            x_ini = pdf.get_x()
+            y_ini = pdf.get_y()
+
             pdf.set_font("helvetica", "B", 9)
             pdf.set_fill_color(245, 247, 250)
-            pdf.cell(42, 6, f" {_pdf_safe(lbl)}", 1, 0, "L", True)
+            _celda_ajustada(pdf, x_ini, y_ini, w_lbl, alto_fila, alto_lin, lbl, align="L", fill=True)
+
             pdf.set_font("helvetica", "", 9)
-            pdf.cell(148, 6, f" {_pdf_safe(val)}", 1, 1, "L")
+            _celda_ajustada(pdf, x_ini + w_lbl, y_ini, w_val, alto_fila, alto_lin, val, align="L", fill=False)
+
+            pdf.set_xy(10, y_ini + alto_fila)
 
         fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
         fila_d("Fecha / Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')}")
@@ -781,28 +830,39 @@ def generar_pdf_consolidado(
                 pdf.set_font("helvetica", "I", 8)
                 pdf.cell(190, 6, " Sin personal registrado en Asistencia Digital para este servicio.", 1, 1, "L")
             else:
+                anchos_a = [42, 26, 38, 64, 20]
+                headers_a = ["Puesto", "DNI", "Jerarquia", "Nombre y Apellido", "Firma"]
+                aligs_a = ["L", "L", "L", "L", "C"]
+
                 pdf.set_font("helvetica", "B", 8)
                 pdf.set_fill_color(230, 235, 245)
-                pdf.cell(42, 6, " Puesto", 1, 0, "L", True)
-                pdf.cell(26, 6, " DNI", 1, 0, "L", True)
-                pdf.cell(38, 6, " Jerarquia", 1, 0, "L", True)
-                pdf.cell(64, 6, " Nombre y Apellido", 1, 0, "L", True)
-                pdf.cell(20, 6, " Firma", 1, 1, "C", True)
+                for w_c, h_t, al in zip(anchos_a, headers_a, aligs_a):
+                    pdf.cell(w_c, 6, f" {h_t}" if al == "L" else h_t, 1, 0, al, True)
+                pdf.ln(6)
 
                 pdf.set_font("helvetica", "", 8)
                 for _, a_row in df_ev_asist.iterrows():
-                    puesto_txt = _pdf_safe(str(a_row.get("Puesto Asignado", ""))[:24])
-                    dni_txt = _pdf_safe(str(a_row.get("DNI", ""))[:12])
-                    jer_txt = _pdf_safe(str(a_row.get("Jerarquía", a_row.get("Jerarquia", "")))[:22])
-                    nom_txt = _pdf_safe(str(a_row.get("Nombre y Apellido", ""))[:38])
+                    puesto_txt = str(a_row.get("Puesto Asignado", ""))
+                    dni_txt = str(a_row.get("DNI", ""))
+                    jer_txt = str(a_row.get("Jerarquía", a_row.get("Jerarquia", "")))
+                    nom_txt = str(a_row.get("Nombre y Apellido", ""))
                     firma_val = str(a_row.get("Enlace Firma", "")).strip()
                     firma_txt = "Si" if (firma_val.startswith("data:image") or firma_val.startswith("http")) else "-"
 
-                    pdf.cell(42, 6, f" {puesto_txt}", 1, 0, "L")
-                    pdf.cell(26, 6, f" {dni_txt}", 1, 0, "L")
-                    pdf.cell(38, 6, f" {jer_txt}", 1, 0, "L")
-                    pdf.cell(64, 6, f" {nom_txt}", 1, 0, "L")
-                    pdf.cell(20, 6, firma_txt, 1, 1, "C")
+                    vals_a = [puesto_txt, dni_txt, jer_txt, nom_txt, firma_txt]
+                    alt_a = max(
+                        6.0,
+                        max(_alto_multilinea(pdf, v, w_c - 2, 4.5) + 1.6 for v, w_c in zip(vals_a, anchos_a)),
+                    )
+                    if pdf.get_y() + alt_a > pdf.h - 14:
+                        pdf.add_page(orientation="P")
+
+                    x_a = pdf.get_x()
+                    y_a = pdf.get_y()
+                    for v, w_c, al in zip(vals_a, anchos_a, aligs_a):
+                        _celda_ajustada(pdf, x_a, y_a, w_c, alt_a, 4.5, v, align=al, fill=False)
+                        x_a += w_c
+                    pdf.set_xy(10, y_a + alt_a)
 
         if incluir_comprobantes and url_comp.startswith("http"):
             img_data = descargar_imagen_drive(url_comp)
