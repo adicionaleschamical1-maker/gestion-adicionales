@@ -669,12 +669,29 @@ def _celda_ajustada(pdf: FPDF, x: float, y: float, ancho: float, alto_fila: floa
     pdf.set_xy(x + 1, y + 0.8)
     pdf.multi_cell(max(1.0, ancho - 2), alto_linea, _pdf_safe(texto), border=0, align=align)
 
+def _resolver_encabezado_consolidado(df_servicios: pd.DataFrame, titulo_filtro: str = "", regional_usuario: str = "") -> str:
+    reg_usr = str(regional_usuario or "").strip()
+    if reg_usr and reg_usr.lower() not in ("todas", "todas las regionales", "observador", "central"):
+        return reg_usr.upper()
+    if df_servicios is not None and not df_servicios.empty and COL_REGIONAL in df_servicios.columns:
+        regs = sorted({str(x).strip() for x in df_servicios[COL_REGIONAL].dropna().tolist() if str(x).strip()})
+        if len(regs) == 1:
+            return regs[0].upper()
+        if len(regs) > 1:
+            return "OFICINA DE ADICIONALES"
+    if titulo_filtro and "todas las regionales" not in str(titulo_filtro).lower():
+        primera_parte = str(titulo_filtro).split("|")[0].strip()
+        if primera_parte and primera_parte.lower() != "filtrado":
+            return primera_parte.upper()
+    return "OFICINA DE ADICIONALES"
+
 def generar_pdf_consolidado(
     df_servicios: pd.DataFrame,
     df_asist: pd.DataFrame = None,
     incluir_comprobantes: bool = True,
     incluir_asistencias: bool = True,
     titulo_filtro: str = "",
+    regional_usuario: str = "",
 ) -> str:
     df_servicios = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
 
@@ -691,13 +708,13 @@ def generar_pdf_consolidado(
     # --- HOJA 1 (HORIZONTAL): PLANILLA RESUMEN PARA IMPRIMIR Y TACHAR ---
     pdf.set_margins(10, 10, 10)
     pdf.add_page(orientation="L")
-    reg_cab = _pdf_safe(str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else "")
+    reg_cab = _pdf_safe(_resolver_encabezado_consolidado(df_servicios, titulo_filtro, regional_usuario))
     pdf.set_fill_color(0, 32, 96)
     pdf.rect(0, 0, 297, 16, "F")
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("helvetica", "B", 10)
     pdf.set_xy(10, 5)
-    pdf.cell(277, 6, f"POLICIA DE LA PROVINCIA DE LA RIOJA - {reg_cab or 'SISTEMA PROVINCIAL DE ADICIONALES'}", ln=True, align="C")
+    pdf.cell(277, 6, f"POLICIA DE LA PROVINCIA DE LA RIOJA - {reg_cab}", ln=True, align="C")
     pdf.set_text_color(0, 0, 0)
     pdf.ln(8)
     pdf.set_font("helvetica", "B", 13)
@@ -771,7 +788,8 @@ def generar_pdf_consolidado(
         pdf.add_page(orientation="P")
         id_full = _pdf_safe(str(row.get(COL_ID_SERV, "")))
         id_raw = str(row.get(COL_ID_SERV, "")).strip()
-        _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", _pdf_safe(str(row.get(COL_REGIONAL, ""))))
+        reg_fila = _pdf_safe(str(row.get(COL_REGIONAL, "")).strip() or reg_cab)
+        _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", reg_fila)
 
         pdf.set_font("helvetica", "B", 10)
         pdf.cell(0, 7, "[  ] MARCAR COMO TRATADO / LISTO", ln=True)
@@ -926,6 +944,7 @@ def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, ra
         if sel_cons and str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
             ids_sel = {x.split(" | ")[0].strip() for x in sel_cons}
             df_para_pdf = df_filtrado[df_filtrado[COL_ID_SERV].astype(str).isin(ids_sel)]
+            reg_usuario_actual = str(str_lit.session_state.get("regional", "") or "").strip()
             with str_lit.spinner("Armando PDF consolidado con asistencias y comprobantes..."):
                 ruta_pdf = generar_pdf_consolidado(
                     df_para_pdf,
@@ -933,6 +952,7 @@ def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, ra
                     incluir_comprobantes=incluir_comp,
                     incluir_asistencias=incluir_asist,
                     titulo_filtro=rango_txt,
+                    regional_usuario=reg_usuario_actual,
                 )
                 with open(ruta_pdf, "rb") as f:
                     bytes_pdf = f.read()
