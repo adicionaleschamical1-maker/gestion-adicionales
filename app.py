@@ -686,7 +686,7 @@ def vista_dependencia():
             else:
                 tipo_evento = str_lit.text_input("Tipo de evento", key=f"tipo_{counter}")
                 tipo_evento_d1 = tipo_evento_d2 = tipo_evento
-            
+
             if tipo_evento.strip():
                 df_orgs = cargar_organizadores_df()
                 dni_organizador = str_lit.text_input("DNI Organizador", key=f"dni_org_{counter}")
@@ -763,7 +763,7 @@ def vista_dependencia():
                             js_simple = jefes_d1[0] + jefes_d2[0]; subs_simple = subs_d1[0] + subs_d2[0]
                             js_doble = jefes_d1[1] + jefes_d2[1]; subs_doble = subs_d1[1] + subs_d2[1]
                             js_triple = jefes_d1[2] + jefes_d2[2]; subs_triple = subs_d1[2] + subs_d2[2]
-                            
+
                             html_monto = f"""
                                 <div class="monto-box">
                                     <div style="font-size: 0.8rem; color: #555; font-weight: bold; margin-bottom: 5px;">TOTALES ESTIMADOS</div>
