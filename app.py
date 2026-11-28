@@ -634,7 +634,39 @@ def _pdf_safe(valor) -> str:
     )
     return txt.encode("latin-1", errors="replace").decode("latin-1")
 
+def _pdf_safe(valor) -> str:
+    txt = "" if valor is None else str(valor)
+    txt = (
+        txt.replace("🟢", "[OK] ")
+        .replace("🟡", "[PEND] ")
+        .replace("🔴", "[SUSP] ")
+    )
+    return txt.encode("latin-1", errors="replace").decode("latin-1")
+
+def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str) -> pd.DataFrame:
+    if df.empty or col_fecha not in df.columns:
+        return df
+
+    def _clave_fecha(val):
+        matches = re.findall(r"\d{2}/\d{2}/\d{4}", str(val))
+        fechas_validas = []
+        for m in matches:
+            try:
+                fechas_validas.append(datetime.datetime.strptime(m, "%d/%m/%Y").date())
+            except ValueError:
+                pass
+        if fechas_validas:
+            return (0, min(fechas_validas))
+        return (1, datetime.date.max)
+
+    df_copia = df.copy()
+    df_copia["_orden_fecha"] = df_copia[col_fecha].apply(_clave_fecha)
+    df_copia = df_copia.sort_values(by="_orden_fecha", ascending=True, kind="mergesort").drop(columns=["_orden_fecha"])
+    return df_copia
+
 def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame = None, incluir_comprobantes: bool = True, titulo_filtro: str = "") -> str:
+    df_servicios = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
+
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=14)
 
