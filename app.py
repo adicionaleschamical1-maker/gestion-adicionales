@@ -400,7 +400,6 @@ def pantalla_cambio_clave():
         try:
             hoja = abrir_hoja(HOJA_USUARIOS)
             cell = hoja.find(str(str_lit.session_state.dni_temp))
-            # Estructura Usuarios: A=1 DNI, B=2 Nombre, C=3 Regional, D=4 Dependencia, E=5 Rol, F=6 Clave, G=7 Clave Personal
             hoja.update_cell(cell.row, 7, nueva)
             hoja.update_cell(cell.row, 6, "")
             str_lit.success("¡Contraseña actualizada!")
@@ -424,7 +423,7 @@ def login():
             else: str_lit.error(msg)
 
 # --- GENERADORES DE PDF ---
-def _cabecera_pdf(pdf, titulo, subtitulo, regional_txt="UNIDAD REGIONAL QUINTA - CHAMICAL"):
+def _cabecera_pdf(pdf, titulo, subtitulo, regional_txt="SISTEMA PROVINCIAL DE ADICIONALES"):
     pdf.set_fill_color(0, 32, 96); pdf.rect(0, 0, 210, 20, 'F')
     pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 10)
     reg_upper = str(regional_txt).upper() if regional_txt else "DIRECCIÓN GENERAL DE SEGURIDAD"
@@ -626,6 +625,172 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
+def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame = None, incluir_comprobantes: bool = True, titulo_filtro: str = "") -> str:
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=14)
+
+    conteo_asist = {}
+    if df_asist is not None and not df_asist.empty and COL_ID_SERV in df_asist.columns:
+        conteo_asist = df_asist.groupby(COL_ID_SERV).size().to_dict()
+
+    col_comp = next((c for c in df_servicios.columns if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
+    col_est_cent = next((c for c in df_servicios.columns if "Estado Central" in str(c)), "Estado Central")
+
+    # --- HOJA 1: PLANILLA RESUMEN PARA IMPRIMIR Y TACHAR ---
+    pdf.add_page()
+    _cabecera_pdf(
+        pdf,
+        "PLANILLA DE CONTROL DE SERVICIOS (PARA TACHAR)",
+        f"Filtro: {titulo_filtro or 'Selección actual'}  |  Total: {len(df_servicios)} servicios",
+        str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else "",
+    )
+
+    pdf.set_font("helvetica", "B", 8)
+    pdf.set_fill_color(0, 32, 96)
+    pdf.set_text_color(255, 255, 255)
+    pdf.cell(10, 7, " [ ]", 1, 0, "C", True)
+    pdf.cell(32, 7, " ID Servicio", 1, 0, "L", True)
+    pdf.cell(22, 7, " Fecha", 1, 0, "L", True)
+    pdf.cell(34, 7, " Dependencia", 1, 0, "L", True)
+    pdf.cell(52, 7, " Evento / Predio", 1, 0, "L", True)
+    pdf.cell(24, 7, " Monto", 1, 0, "R", True)
+    pdf.cell(16, 7, " Asist.", 1, 1, "C", True)
+    pdf.set_text_color(0, 0, 0)
+
+    pdf.set_font("helvetica", "", 8)
+    for _, r in df_servicios.iterrows():
+        id_s = str(r.get(COL_ID_SERV, ""))[:18]
+        fec_s = str(r.get(COL_FECHA, ""))[:13]
+        dep_s = str(r.get(COL_DEP, ""))[:18]
+        ev_txt = f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -")[:32]
+        n_asist = int(conteo_asist.get(str(r.get(COL_ID_SERV, "")).strip(), 0))
+        asist_txt = f"{n_asist} ef." if n_asist > 0 else "Pend."
+
+        try:
+            m_raw = r.get("Monto Total", 0)
+            if isinstance(m_raw, str):
+                m_val = float(m_raw.replace("$", "").replace(".", "").replace(",", ".").strip() or 0)
+            else:
+                m_val = float(m_raw or 0)
+            monto_txt = f"${m_val:,.0f}"
+        except Exception:
+            monto_txt = str(r.get("Monto Total", ""))[:12]
+
+        pdf.cell(10, 7, " [  ]", 1, 0, "C")
+        pdf.cell(32, 7, f" {id_s}", 1, 0, "L")
+        pdf.cell(22, 7, f" {fec_s}", 1, 0, "L")
+        pdf.cell(34, 7, f" {dep_s}", 1, 0, "L")
+        pdf.cell(52, 7, f" {ev_txt}", 1, 0, "L")
+        pdf.cell(24, 7, f"{monto_txt} ", 1, 0, "R")
+        pdf.cell(16, 7, asist_txt, 1, 1, "C")
+
+    # --- DETALLE + COMPROBANTE POR CADA SERVICIO ---
+    for _, row in df_servicios.iterrows():
+        pdf.add_page()
+        id_full = str(row.get(COL_ID_SERV, ""))
+        _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", str(row.get(COL_REGIONAL, "")))
+
+        pdf.set_font("helvetica", "B", 10)
+        pdf.cell(0, 7, "[  ] MARCAR COMO TRATADO / LISTO", ln=True)
+        pdf.ln(1)
+
+        def fila_d(lbl, val):
+            pdf.set_font("helvetica", "B", 9)
+            pdf.set_fill_color(245, 247, 250)
+            pdf.cell(42, 6, f" {lbl}", 1, 0, "L", True)
+            pdf.set_font("helvetica", "", 9)
+            pdf.cell(148, 6, f" {str(val)}", 1, 1, "L")
+
+        fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
+        fila_d("Fecha / Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')}")
+        fila_d("Evento / Ubicación", f"{row.get(COL_TIPO_EV, '')}  |  {row.get(COL_UBI, '')}")
+        fila_d("Organizador", row.get(COL_ORGANIZADOR, ""))
+        fila_d("Pagador / CUIL", f"{row.get('Pagador', '')}  ({row.get('CUIL Pagador', '')})")
+        fila_d("Efectivos / Monto", f"Jefes: {row.get('Cant Jefes', 0)} | Subalt.: {row.get('Cant Subalternos', 0)}  |  Monto: {row.get('Monto Total', '')}")
+        fila_d("Estado Central", row.get(col_est_cent, ""))
+
+        url_comp = str(row.get(col_comp, "")).strip()
+        fila_d("Link Comprobante", url_comp if url_comp.startswith("http") else "No adjuntado")
+
+        if incluir_comprobantes and url_comp.startswith("http"):
+            img_data = descargar_imagen_drive(url_comp)
+            if img_data:
+                try:
+                    img = Image.open(img_data)
+                    if img.mode in ("RGBA", "P"):
+                        img = img.convert("RGB")
+                    pdf.ln(4)
+                    pdf.set_font("helvetica", "B", 10)
+                    pdf.set_text_color(0, 32, 96)
+                    pdf.cell(0, 7, f"COMPROBANTE DE PAGO - {id_full}", ln=True, align="C")
+                    pdf.set_text_color(0, 0, 0)
+                    pdf.ln(2)
+
+                    y_actual = pdf.get_y()
+                    alto_disponible = max(60, 275 - y_actual)
+                    ancho_max = 180
+                    w_img, h_img = img.size
+                    ratio = h_img / w_img
+                    alto_render = ancho_max * ratio
+                    if alto_render > alto_disponible:
+                        alto_render = alto_disponible
+                        ancho_max = alto_render / ratio
+                    x_pos = (210 - ancho_max) / 2
+
+                    tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                    img.save(tmp_img.name, format="JPEG", quality=60)
+                    pdf.image(tmp_img.name, x=x_pos, y=y_actual, w=ancho_max, h=alto_render)
+                    os.unlink(tmp_img.name)
+                except Exception as e:
+                    logger.error(f"Error adjuntando comprobante en consolidado: {e}")
+                    pdf.ln(4)
+                    pdf.set_font("helvetica", "I", 9)
+                    pdf.cell(0, 7, "No se pudo incrustar la imagen del comprobante (ver link arriba).", ln=True)
+
+    tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+    pdf.output(tmp_pdf.name)
+    return tmp_pdf.name
+
+def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, rango_txt: str, prefijo_key: str):
+    if df_filtrado.empty:
+        return
+    with str_lit.expander("🖨️ Generar PDF Consolidado para Imprimir y Tachar"):
+        opciones_cons = [
+            f"{r.get(COL_ID_SERV, '')} | {r.get(COL_FECHA, '')} | {r.get(COL_TIPO_EV, '')} ({r.get(COL_DEP, '')})"
+            for _, r in df_filtrado.iterrows()
+        ]
+        marcar_todos = str_lit.checkbox("Incluir todos los servicios filtrados", value=True, key=f"chk_all_{prefijo_key}_{len(df_filtrado)}")
+        sel_cons = str_lit.multiselect(
+            "Elegí los servicios a incluir en el PDF:",
+            options=opciones_cons,
+            default=opciones_cons if marcar_todos else [],
+            key=f"ms_{prefijo_key}_{len(df_filtrado)}",
+        )
+        incluir_comp = str_lit.checkbox("Incluir imagen de comprobante de pago de cada servicio", value=True, key=f"chk_comp_{prefijo_key}")
+
+        if sel_cons and str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
+            ids_sel = {x.split(" | ")[0].strip() for x in sel_cons}
+            df_para_pdf = df_filtrado[df_filtrado[COL_ID_SERV].astype(str).isin(ids_sel)]
+            with str_lit.spinner("Armando PDF consolidado con comprobantes..."):
+                ruta_pdf = generar_pdf_consolidado(
+                    df_para_pdf,
+                    df_asist=df_asist,
+                    incluir_comprobantes=incluir_comp,
+                    titulo_filtro=rango_txt,
+                )
+                with open(ruta_pdf, "rb") as f:
+                    bytes_pdf = f.read()
+                os.unlink(ruta_pdf)
+
+            nombre_cons = f"Consolidado_Servicios_{datetime.date.today().strftime('%Y%m%d')}.pdf"
+            str_lit.download_button(
+                label=f"📥 Descargar {nombre_cons}",
+                data=bytes_pdf,
+                file_name=nombre_cons,
+                mime="application/pdf",
+                key=f"dl_{prefijo_key}",
+            )
+
 def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
     html = "<html><head><meta charset='utf-8'>"
     html += "<style>"
@@ -747,7 +912,6 @@ def vista_colaborador():
         str_lit.subheader("Solicitud de Servicio Adicional")
         str_lit.info(f"🏢 **Regional:** {regional_usuario} &nbsp;|&nbsp; **Dependencia asignada:** {dep_usuario}")
         
-        # Si el colaborador tiene dependencia "Regional" (cabecera), puede escribir o confirmar la dependencia específica
         if dep_usuario.lower() in ("", "regional", "todas"):
             dep_a_cargar = str_lit.text_input("Dependencia del Servicio", key=f"dep_manual_{counter}")
         else:
@@ -966,7 +1130,6 @@ def vista_colaborador():
                                             str_lit.session_state.form_counter += 1
                                             str_lit.cache_data.clear(); str_lit.rerun()
 
-    # Filtramos los datos propios del colaborador (por Regional y Dependencia)
     data = cargar_servicios_df()
     if not data.empty:
         df_propio = data.copy()
@@ -1086,7 +1249,6 @@ def vista_observador():
     data = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
-    # Filtro global por Regional en barra lateral o cabecera para el Observador
     regionales_disponibles = ["Todas las Regionales"] + sorted(list(set(REGIONALES_VALIDAS + (data[COL_REGIONAL].dropna().unique().tolist() if not data.empty and COL_REGIONAL in data.columns else []))))
     regional_sel = str_lit.selectbox("🗺️ Filtrar por Unidad Regional:", options=regionales_disponibles, key="reg_obs")
 
@@ -1144,6 +1306,9 @@ def vista_observador():
                 df_filtrado = df_filtrado[mask]
 
             str_lit.dataframe(df_filtrado, use_container_width=True)
+
+            rango_obs_txt = f"{regional_sel} | {rango_fecha_obs}" if rango_fecha_obs else regional_sel
+            _bloque_consolidado_ui(df_filtrado, df_asist, rango_obs_txt, "obs")
             
             opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado.iterrows()]
             if opciones:
@@ -1235,7 +1400,6 @@ def vista_admin():
 
     modo_mant_actual = verificar_modo_mantenimiento()
 
-    # Solo el SuperAdmin (autor) tiene acceso al control del sistema y modo mantenimiento
     if super_admin:
         str_lit.sidebar.markdown("---")
         str_lit.sidebar.subheader("⚙️ Control de Sistema")
@@ -1258,9 +1422,6 @@ def vista_admin():
     data_total = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
-    # Separación estricta de Regionales:
-    # - SuperAdmin ve todas (y puede filtrar por Regional)
-    # - Otros Admins Regionales ven ÚNICAMENTE su Regional
     if super_admin:
         regionales_disp = ["Todas las Regionales"] + sorted(list(set(REGIONALES_VALIDAS + (data_total[COL_REGIONAL].dropna().unique().tolist() if not data_total.empty and COL_REGIONAL in data_total.columns else []))))
         regional_filtro = str_lit.selectbox("🗺️ Filtrar vista por Regional:", options=regionales_disp, key="reg_superadmin")
@@ -1269,6 +1430,7 @@ def vista_admin():
         else:
             data = data_total.copy()
     else:
+        regional_filtro = regional_admin
         str_lit.info(f"📍 Ámbito operativo: **{regional_admin}**")
         if not data_total.empty and COL_REGIONAL in data_total.columns:
             data = data_total[data_total[COL_REGIONAL].astype(str).str.strip() == regional_admin].copy()
@@ -1342,6 +1504,9 @@ def vista_admin():
                 df_filtrado = df_filtrado[mask]
 
             str_lit.dataframe(df_filtrado, use_container_width=True)
+
+            rango_exp_txt = f"{regional_filtro} | {rango_fecha_exp}" if rango_fecha_exp else regional_filtro
+            _bloque_consolidado_ui(df_filtrado, df_asist, rango_exp_txt, "adm")
             
             opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado.iterrows()]
             if opciones:
