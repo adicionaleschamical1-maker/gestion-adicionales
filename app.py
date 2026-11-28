@@ -625,8 +625,8 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
-
-            def _pdf_safe(valor) -> str:
+)
+    def _pdf_safe(valor) -> str:
     txt = "" if valor is None else str(valor)
     txt = (
         txt.replace("🟢", "[OK] ")
