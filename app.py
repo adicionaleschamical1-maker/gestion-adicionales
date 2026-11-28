@@ -664,8 +664,8 @@ def generar_pdf_consolidado(
 ) -> str:
     df_servicios = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
 
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=12)
 
     conteo_asist = {}
     if df_asist is not None and not df_asist.empty and COL_ID_SERV in df_asist.columns:
@@ -674,33 +674,46 @@ def generar_pdf_consolidado(
     col_comp = next((c for c in df_servicios.columns if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
     col_est_cent = next((c for c in df_servicios.columns if "Estado Central" in str(c)), "Estado Central")
 
-    # --- HOJA 1: PLANILLA RESUMEN PARA IMPRIMIR Y TACHAR ---
-    pdf.add_page()
-    _cabecera_pdf(
-        pdf,
-        "PLANILLA DE CONTROL DE SERVICIOS (PARA TACHAR)",
-        _pdf_safe(f"Filtro: {titulo_filtro or 'Seleccion actual'}  |  Total: {len(df_servicios)} servicios"),
-        _pdf_safe(str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else ""),
-    )
+    # --- HOJA 1 (HORIZONTAL): PLANILLA RESUMEN PARA IMPRIMIR Y TACHAR ---
+    # Ancho A4 apaisado = 297 mm; con márgenes de 10 mm -> ancho útil = 277 mm
+    pdf.set_margins(10, 10, 10)
+    pdf.add_page(orientation="L")
+    reg_cab = _pdf_safe(str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else "")
+    pdf.set_fill_color(0, 32, 96)
+    pdf.rect(0, 0, 297, 16, "F")
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("helvetica", "B", 10)
+    pdf.set_xy(10, 5)
+    pdf.cell(277, 6, f"POLICIA DE LA PROVINCIA DE LA RIOJA - {reg_cab or 'SISTEMA PROVINCIAL DE ADICIONALES'}", ln=True, align="C")
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(8)
+    pdf.set_font("helvetica", "B", 13)
+    pdf.cell(0, 7, "PLANILLA DE CONTROL DE SERVICIOS (PARA TACHAR)", ln=True, align="C")
+    pdf.set_font("helvetica", "I", 9)
+    pdf.set_text_color(90, 90, 90)
+    pdf.cell(0, 5, _pdf_safe(f"Filtro: {titulo_filtro or 'Seleccion actual'}  |  Total: {len(df_servicios)} servicios"), ln=True, align="C")
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(4)
 
+    # Columnas suman 277 mm: 11 + 36 + 22 + 38 + 126 + 24 + 20 = 277
     pdf.set_font("helvetica", "B", 8)
     pdf.set_fill_color(0, 32, 96)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(10, 7, " [ ]", 1, 0, "C", True)
-    pdf.cell(32, 7, " ID Servicio", 1, 0, "L", True)
+    pdf.cell(11, 7, "[ ]", 1, 0, "C", True)
+    pdf.cell(36, 7, " ID Servicio", 1, 0, "L", True)
     pdf.cell(22, 7, " Fecha", 1, 0, "L", True)
-    pdf.cell(34, 7, " Dependencia", 1, 0, "L", True)
-    pdf.cell(52, 7, " Evento / Predio", 1, 0, "L", True)
+    pdf.cell(38, 7, " Dependencia", 1, 0, "L", True)
+    pdf.cell(126, 7, " Evento / Predio", 1, 0, "L", True)
     pdf.cell(24, 7, " Monto", 1, 0, "R", True)
-    pdf.cell(16, 7, " Asist.", 1, 1, "C", True)
+    pdf.cell(20, 7, " Asist.", 1, 1, "C", True)
     pdf.set_text_color(0, 0, 0)
 
     pdf.set_font("helvetica", "", 8)
     for _, r in df_servicios.iterrows():
-        id_s = _pdf_safe(str(r.get(COL_ID_SERV, ""))[:18])
-        fec_s = _pdf_safe(str(r.get(COL_FECHA, ""))[:13])
-        dep_s = _pdf_safe(str(r.get(COL_DEP, ""))[:18])
-        ev_txt = _pdf_safe(f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -")[:32])
+        id_s = _pdf_safe(str(r.get(COL_ID_SERV, "")))
+        fec_s = _pdf_safe(str(r.get(COL_FECHA, "")))
+        dep_s = _pdf_safe(str(r.get(COL_DEP, "")))
+        ev_txt = _pdf_safe(f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -"))
         n_asist = int(conteo_asist.get(str(r.get(COL_ID_SERV, "")).strip(), 0))
         asist_txt = f"{n_asist} ef." if n_asist > 0 else "Pend."
 
@@ -712,19 +725,20 @@ def generar_pdf_consolidado(
                 m_val = float(m_raw or 0)
             monto_txt = f"${m_val:,.0f}"
         except Exception:
-            monto_txt = _pdf_safe(str(r.get("Monto Total", ""))[:12])
+            monto_txt = _pdf_safe(str(r.get("Monto Total", "")))
 
-        pdf.cell(10, 7, " [  ]", 1, 0, "C")
-        pdf.cell(32, 7, f" {id_s}", 1, 0, "L")
+        pdf.cell(11, 7, "[  ]", 1, 0, "C")
+        pdf.cell(36, 7, f" {id_s}", 1, 0, "L")
         pdf.cell(22, 7, f" {fec_s}", 1, 0, "L")
-        pdf.cell(34, 7, f" {dep_s}", 1, 0, "L")
-        pdf.cell(52, 7, f" {ev_txt}", 1, 0, "L")
+        pdf.cell(38, 7, f" {dep_s}", 1, 0, "L")
+        pdf.cell(126, 7, f" {ev_txt}", 1, 0, "L")
         pdf.cell(24, 7, f"{monto_txt} ", 1, 0, "R")
-        pdf.cell(16, 7, asist_txt, 1, 1, "C")
+        pdf.cell(20, 7, asist_txt, 1, 1, "C")
 
-    # --- DETALLE + ASISTENCIA + COMPROBANTE POR CADA SERVICIO ---
+    # --- DETALLE + ASISTENCIA + COMPROBANTE POR CADA SERVICIO (VERTICAL) ---
+    pdf.set_margins(10, 10, 10)
     for _, row in df_servicios.iterrows():
-        pdf.add_page()
+        pdf.add_page(orientation="P")
         id_full = _pdf_safe(str(row.get(COL_ID_SERV, "")))
         id_raw = str(row.get(COL_ID_SERV, "")).strip()
         _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", _pdf_safe(str(row.get(COL_REGIONAL, ""))))
@@ -751,7 +765,6 @@ def generar_pdf_consolidado(
         url_comp = str(row.get(col_comp, "")).strip()
         fila_d("Link Comprobante", url_comp if url_comp.startswith("http") else "No adjuntado")
 
-        # --- PLANILLA DE ASISTENCIA DEL SERVICIO ---
         if incluir_asistencias:
             pdf.ln(3)
             pdf.set_font("helvetica", "B", 9)
@@ -874,7 +887,6 @@ def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, ra
                 mime="application/pdf",
                 key=f"dl_{prefijo_key}",
             )
-
 def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
     html = "<html><head><meta charset='utf-8'>"
     html += "<style>"
