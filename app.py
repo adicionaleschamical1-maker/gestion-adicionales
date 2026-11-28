@@ -625,8 +625,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
-)
-    def _pdf_safe(valor) -> str:
+def _pdf_safe(valor) -> str:
     txt = "" if valor is None else str(valor)
     txt = (
         txt.replace("🟢", "[OK] ")
@@ -745,7 +744,7 @@ def generar_pdf_consolidado(
         vals_fila = ["[  ]", id_s, fec_s, dep_s, ev_txt, monto_txt, asist_txt]
         alto_fila = max(
             7.0,
-            max(_alto_multilinea(pdf, v, w_c - 2, alto_lin_h1) + 1.6 for v, w_c in zip(vals_fila, anchos_h1)),
+            max(_alto_multilinea(pdf, v, w_c - 2, alto_lin_h1) + 1.6 for v, w_c in zip(vals_fila, anchos_h1))
         )
 
         if pdf.get_y() + alto_fila > pdf.h - 12:
@@ -852,7 +851,7 @@ def generar_pdf_consolidado(
                     vals_a = [puesto_txt, dni_txt, jer_txt, nom_txt, firma_txt]
                     alt_a = max(
                         6.0,
-                        max(_alto_multilinea(pdf, v, w_c - 2, 4.5) + 1.6 for v, w_c in zip(vals_a, anchos_a)),
+                        max(_alto_multilinea(pdf, v, w_c - 2, 4.5) + 1.6 for v, w_c in zip(vals_a, anchos_a))
                     )
                     if pdf.get_y() + alt_a > pdf.h - 14:
                         pdf.add_page(orientation="P")
