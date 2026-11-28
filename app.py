@@ -625,6 +625,15 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
+def _pdf_safe(valor) -> str:
+    txt = "" if valor is None else str(valor)
+    txt = (
+        txt.replace("🟢", "[OK] ")
+        .replace("🟡", "[PEND] ")
+        .replace("🔴", "[SUSP] ")
+    )
+    return txt.encode("latin-1", errors="replace").decode("latin-1")
+
 def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame = None, incluir_comprobantes: bool = True, titulo_filtro: str = "") -> str:
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=14)
@@ -641,8 +650,8 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
     _cabecera_pdf(
         pdf,
         "PLANILLA DE CONTROL DE SERVICIOS (PARA TACHAR)",
-        f"Filtro: {titulo_filtro or 'Selección actual'}  |  Total: {len(df_servicios)} servicios",
-        str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else "",
+        _pdf_safe(f"Filtro: {titulo_filtro or 'Seleccion actual'}  |  Total: {len(df_servicios)} servicios"),
+        _pdf_safe(str(df_servicios.iloc[0].get(COL_REGIONAL, "")) if not df_servicios.empty else ""),
     )
 
     pdf.set_font("helvetica", "B", 8)
@@ -659,10 +668,10 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
 
     pdf.set_font("helvetica", "", 8)
     for _, r in df_servicios.iterrows():
-        id_s = str(r.get(COL_ID_SERV, ""))[:18]
-        fec_s = str(r.get(COL_FECHA, ""))[:13]
-        dep_s = str(r.get(COL_DEP, ""))[:18]
-        ev_txt = f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -")[:32]
+        id_s = _pdf_safe(str(r.get(COL_ID_SERV, ""))[:18])
+        fec_s = _pdf_safe(str(r.get(COL_FECHA, ""))[:13])
+        dep_s = _pdf_safe(str(r.get(COL_DEP, ""))[:18])
+        ev_txt = _pdf_safe(f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -")[:32])
         n_asist = int(conteo_asist.get(str(r.get(COL_ID_SERV, "")).strip(), 0))
         asist_txt = f"{n_asist} ef." if n_asist > 0 else "Pend."
 
@@ -674,7 +683,7 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
                 m_val = float(m_raw or 0)
             monto_txt = f"${m_val:,.0f}"
         except Exception:
-            monto_txt = str(r.get("Monto Total", ""))[:12]
+            monto_txt = _pdf_safe(str(r.get("Monto Total", ""))[:12])
 
         pdf.cell(10, 7, " [  ]", 1, 0, "C")
         pdf.cell(32, 7, f" {id_s}", 1, 0, "L")
@@ -687,8 +696,8 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
     # --- DETALLE + COMPROBANTE POR CADA SERVICIO ---
     for _, row in df_servicios.iterrows():
         pdf.add_page()
-        id_full = str(row.get(COL_ID_SERV, ""))
-        _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", str(row.get(COL_REGIONAL, "")))
+        id_full = _pdf_safe(str(row.get(COL_ID_SERV, "")))
+        _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", _pdf_safe(str(row.get(COL_REGIONAL, ""))))
 
         pdf.set_font("helvetica", "B", 10)
         pdf.cell(0, 7, "[  ] MARCAR COMO TRATADO / LISTO", ln=True)
@@ -697,13 +706,13 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
         def fila_d(lbl, val):
             pdf.set_font("helvetica", "B", 9)
             pdf.set_fill_color(245, 247, 250)
-            pdf.cell(42, 6, f" {lbl}", 1, 0, "L", True)
+            pdf.cell(42, 6, f" {_pdf_safe(lbl)}", 1, 0, "L", True)
             pdf.set_font("helvetica", "", 9)
-            pdf.cell(148, 6, f" {str(val)}", 1, 1, "L")
+            pdf.cell(148, 6, f" {_pdf_safe(val)}", 1, 1, "L")
 
         fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
         fila_d("Fecha / Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')}")
-        fila_d("Evento / Ubicación", f"{row.get(COL_TIPO_EV, '')}  |  {row.get(COL_UBI, '')}")
+        fila_d("Evento / Ubicacion", f"{row.get(COL_TIPO_EV, '')}  |  {row.get(COL_UBI, '')}")
         fila_d("Organizador", row.get(COL_ORGANIZADOR, ""))
         fila_d("Pagador / CUIL", f"{row.get('Pagador', '')}  ({row.get('CUIL Pagador', '')})")
         fila_d("Efectivos / Monto", f"Jefes: {row.get('Cant Jefes', 0)} | Subalt.: {row.get('Cant Subalternos', 0)}  |  Monto: {row.get('Monto Total', '')}")
