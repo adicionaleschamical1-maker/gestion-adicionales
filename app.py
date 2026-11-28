@@ -19,7 +19,7 @@ import streamlit.components.v1 as components
 import time
 
 # --- CONFIGURACIÓN DE PÁGINA ---
-str_lit.set_page_config(page_title="UR V - Adicionales", layout="wide", page_icon="👮")
+str_lit.set_page_config(page_title="UR V - Adicionales", layout="centered", page_icon="👮")
 
 # --- CONSTANTES DE COLUMNAS ---
 COL_ID_SERV = "ID Servicio"
@@ -33,92 +33,74 @@ COL_ESTADO_ASIST = "Estado Asistencia"
 COL_ENLACE_ASIST = "Enlace Asistencia"
 COL_ORGANIZADOR = "Organizador"
 
-# --- ESTILOS VISUALES (ESTILO WEB APP MODERNA Y COMPACTA) ---
+# --- ESTILOS VISUALES (CON TARJETAS PROPORCIONADAS) ---
 str_lit.markdown("""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-    
-    /* Forzamos el fondo y la fuente global */
-    html, body, [class*="css"] {
-        font-family: 'Inter', sans-serif;
-        font-size: 14px;
-    }
+    * { font-family: 'Inter', sans-serif; }
     .stApp { background-color: #F4F6F9; }
     
-    /* Header más compacto */
+    /* Encabezado */
     .header-container {
         background: linear-gradient(135deg, #002060, #002a80); color: white;
-        padding: 1.2rem 1rem; border-radius: 12px; text-align: center;
-        margin-bottom: 1.5rem; box-shadow: 0 4px 15px rgba(0,32,96,0.2);
-        border-bottom: 4px solid #8B1E1E;
+        padding: 1.5rem 1rem; border-radius: 16px; text-align: center;
+        margin-bottom: 2rem; box-shadow: 0 8px 20px rgba(0,32,96,0.2);
+        border-bottom: 5px solid #8B1E1E;
     }
     .badge-chamical {
-        background: #8B1E1E; display: inline-block; padding: 4px 15px;
-        border-radius: 20px; font-size: 0.75rem; font-weight: 800; color: white;
-        letter-spacing: 1px;
+        background: #8B1E1E; display: inline-block; padding: 6px 25px;
+        border-radius: 50px; font-size: 0.85rem; font-weight: 800; color: white;
+        box-shadow: 0 4px 10px rgba(139,30,30,0.4); margin-top: 8px; letter-spacing: 1px;
     }
-    
-    /* Títulos de sección */
-    h1, h2, h3 { color: #002060 !important; font-weight: 700 !important; }
 
-    /* Tarjetas KPI Compactas y Elegantes */
+    /* Tarjetas del Dashboard (Achicadas y Proporcionadas) */
     .kpi-card {
-        background: #FFFFFF; border-radius: 8px; padding: 10px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.04); border-left: 3px solid #002060;
-        text-align: center; display: flex; flex-direction: column; justify-content: center;
-        height: 100px; /* Altura fija para que sean uniformes */
+        background: #FFFFFF; border-radius: 10px; padding: 12px 8px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.05); border-left: 4px solid #002060;
+        text-align: center; height: 100%;
     }
-    .kpi-title { font-size: 0.65rem; color: #666; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
-    .kpi-value { font-size: 1.4rem; font-weight: 800; color: #002060; margin-top: 2px; }
-    
-    /* Tarjetas de alerta */
+    .kpi-title { font-size: 0.7rem; color: #666; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; line-height: 1.1; }
+    .kpi-value { font-size: 1.3rem; font-weight: 800; color: #002060; margin-top: 5px; word-wrap: break-word; }
     .kpi-alert { border-left-color: #C62828; }
     .kpi-alert .kpi-value { color: #C62828; }
 
-    /* Contenedores de Tabs y Tablas más limpios */
-    div.stTabs [data-baseweb="tab-list"] {
-        gap: 10px;
-    }
-    div.stTabs [data-baseweb="tab"] {
-        background-color: #FFFFFF;
-        border-radius: 8px 8px 0 0;
-        padding: 10px 20px;
-        box-shadow: 0 -2px 5px rgba(0,0,0,0.02);
-    }
-    div.stTabs [aria-selected="true"] {
-        background-color: #002060 !important;
-        color: white !important;
-        font-weight: bold !important;
+    /* Contenedores de Formularios y Tablas */
+    div.stExpander, div.stForm, div[data-testid="stDataFrame"] {
+        background: #FFFFFF; border-radius: 12px; padding: 15px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.04); border: 1px solid #EAEAEA;
     }
     
-    /* Inputs y Botones */
-    input, textarea, select { border-radius: 6px !important; border: 1px solid #D1D5DB !important; }
+    /* Inputs */
+    input, textarea, select {
+        border-radius: 8px !important; border: 1px solid #D1D5DB !important;
+    }
+    
+    /* Botones */
     .stButton > button, div.stFormSubmitButton > button {
-        border-radius: 6px !important; font-weight: 600 !important;
+        border-radius: 8px !important; font-weight: 600 !important;
         background-color: #002060 !important; color: white !important;
-        border: none !important; padding: 6px 15px !important;
-        box-shadow: 0 2px 4px rgba(0,32,96,0.1) !important;
+        border: none !important; padding: 8px 20px !important;
+        box-shadow: 0 4px 6px rgba(0,32,96,0.2) !important;
         transition: all 0.2s !important;
     }
     .stButton > button:hover { background-color: #002a80 !important; }
+    
+    /* Botón de Suspensión */
+    .btn-suspender > button { background-color: #C62828 !important; }
 
     /* Montos */
     .monto-box {
-        background: #E8F5E9; border-left: 4px solid #2E7D32; padding: 10px;
-        border-radius: 6px; margin-top: 10px; text-align: center;
+        background: #E8F5E9; border-left: 5px solid #2E7D32; padding: 15px;
+        border-radius: 8px; margin-top: 15px; text-align: center;
+        box-shadow: 0 4px 10px rgba(46,125,50,0.1);
     }
-    .monto-total { font-size: 1.3rem; font-weight: 800; color: #1B5E20; }
-    
-    /* Mensajes de alerta (st.info, st.success) */
-    div[data-testid="stNotification"] {
-        padding: 10px; border-radius: 6px; font-size: 0.85rem;
-    }
+    .monto-total { font-size: 1.5rem; font-weight: 800; color: #1B5E20; }
     </style>
-    
     <div class="header-container">
-        <div style="font-size: 2rem; margin-bottom: 2px;">👮‍♂️</div>
-        <div style="font-size: 1rem; font-weight: 800; letter-spacing: 1px;">POLICÍA DE LA PROVINCIA DE LA RIOJA</div>
-        <div style="font-size: 0.85rem; font-weight: 700; color: #ffd700;">UNIDAD REGIONAL QUINTA - CHAMICAL</div>
+        <div style="font-size: 2.5rem; margin-bottom: 5px;">👮‍♂️</div>
+        <div style="font-size: 1.1rem; font-weight: 800; letter-spacing: 1px;">POLICÍA DE LA PROVINCIA DE LA RIOJA</div>
+        <div style="font-size: 0.95rem; font-weight: 700; color: #ffd700; margin: 5px 0;">UNIDAD REGIONAL QUINTA - CHAMICAL</div>
+        <div style="font-size: 0.85rem; font-weight: 600; margin-bottom: 10px; opacity: 0.9;">OFICINA DE ADICIONALES</div>
         <div class="badge-chamical">SISTEMA DE GESTIÓN</div>
     </div>
 """, unsafe_allow_html=True)
@@ -465,17 +447,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
 
     seccion_titulo("2. RECURSOS Y MÓDULOS ASIGNADOS")
     monto_val = row.get('Monto Total', 0)
-    
-    # Limpiamos el string del monto antes de convertirlo a número
-    try:
-        if isinstance(monto_val, str):
-            monto_limpio = monto_val.replace("$", "").replace(".", "").replace(",", ".").strip()
-            monto_val = float(monto_limpio)
-        else:
-            monto_val = float(monto_val)
-        monto_str = f"${monto_val:,.2f}"
-    except Exception:
-        monto_str = str(monto_val) if monto_val else "$0.00"
+    monto_str = f"${float(monto_val):,.2f}" if monto_val else "$0.00"
     
     js_simple = int(float(row.get('Jefes Simples', 0) or 0))
     subs_simple = int(float(row.get('Subalternos Simples', 0) or 0))
@@ -523,29 +495,6 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     link_pdf("Habilitación Municipal", url_hab)
     link_pdf("Comprobante de Pago", url_comp)
     link_pdf("Contrato", url_cont)
-
-    def incrustar_imagen(titulo, url):
-        if not url or not str(url).startswith("http"): return
-        img_data = descargar_imagen_drive(url)
-        if not img_data: return
-        try:
-            img = Image.open(img_data)
-            if img.mode in ("RGBA", "P"): img = img.convert("RGB")
-            pdf.add_page(); pdf.set_font("helvetica", "B", 12); pdf.set_text_color(0, 32, 96)
-            pdf.cell(0, 10, f"ANEXO: {titulo.upper()}", ln=True, align="center"); pdf.ln(5)
-            ancho_max = 190; ancho_img, alto_img = img.size; proporcion = alto_img / ancho_img
-            alto_render = ancho_max * proporcion
-            if alto_render > 250: alto_render = 250; ancho_max = alto_render / proporcion
-            x = (210 - ancho_max) / 2
-            tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg"); img.save(tmp_img.name, format="JPEG")
-            pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render); os.unlink(tmp_img.name)
-        except Exception as e:
-            logger.error(f"Error incrustando imagen: {e}")
-            pdf.set_font("helvetica", "I", 10); pdf.cell(0, 10, " [ No se pudo incrustar la imagen ] ", ln=True, align="center")
-
-    if url_comp.startswith("http"): incrustar_imagen("Comprobante de Pago", url_comp)
-    if url_hab.startswith("http"): incrustar_imagen("Habilitación Municipal", url_hab)
-    if url_cont.startswith("http"): incrustar_imagen("Contrato", url_cont)
 
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
@@ -646,7 +595,6 @@ def _render_modulos(max_modulos: int, counter: int, dia_num: int = 1):
         elif "Triple" in label: jefes_dict[2] = int(j); subs_dict[2] = int(s)
     return [jefes_dict.get(i, 0) for i in range(3)], [subs_dict.get(i, 0) for i in range(3)]
 
-# --- VISTA DE LA DEPENDENCIA ---
 def vista_dependencia():
     nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Personal Policial")
     saludo = obtener_saludo(nombre_efectivo)
@@ -660,7 +608,7 @@ def vista_dependencia():
     counter = str_lit.session_state.form_counter
 
     with tab1:
-        str_lit.subheader("Solicitud de Servicio Adicional")
+        str_lit.header("Solicitud de Servicio Adicional")
         if f"fecha_elegida_{counter}" not in str_lit.session_state: str_lit.session_state[f"fecha_elegida_{counter}"] = False
         with str_lit.form(f"form_fecha_{counter}"):
             tipo_cant_dias = str_lit.radio("Modalidad de días:", ["1 Día único", "2 Días específicos"], horizontal=True, key=f"tipo_dias_{counter}")
@@ -766,13 +714,13 @@ def vista_dependencia():
                             
                             html_monto = f"""
                                 <div class="monto-box">
-                                    <div style="font-size: 0.8rem; color: #555; font-weight: bold; margin-bottom: 5px;">TOTALES ESTIMADOS</div>
-                                    <div style="display: flex; justify-content: space-around; margin-bottom: 5px; border-bottom: 1px solid #ccc; padding-bottom: 5px;">
-                                        <div><div style="font-size: 0.7rem; color: #666;">Día 1</div><div style="font-size: 1rem; font-weight: bold; color: #2E7D32;">${monto_d1:,.2f}</div></div>
-                                        <div><div style="font-size: 0.7rem; color: #666;">Día 2</div><div style="font-size: 1rem; font-weight: bold; color: #2E7D32;">${monto_d2:,.2f}</div></div>
+                                    <div style="font-size: 0.9rem; color: #555; font-weight: bold; margin-bottom: 10px;">TOTALES ESTIMADOS</div>
+                                    <div style="display: flex; justify-content: space-around; margin-bottom: 10px; border-bottom: 1px solid #ccc; padding-bottom: 10px;">
+                                        <div><div style="font-size: 0.8rem; color: #666;">Día 1</div><div style="font-size: 1.2rem; font-weight: bold; color: #2E7D32;">${monto_d1:,.2f}</div></div>
+                                        <div><div style="font-size: 0.8rem; color: #666;">Día 2</div><div style="font-size: 1.2rem; font-weight: bold; color: #2E7D32;">${monto_d2:,.2f}</div></div>
                                     </div>
-                                    <div style="font-size: 1.2rem; font-weight: 800; color: #1B5E20;">TOTAL: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos}</div>
+                                    <div style="font-size: 1.4rem; font-weight: 800; color: #1B5E20;">TOTAL: ${monto_total:,.2f}</div>
+                                    <div style="font-size: 0.8rem; color: #666; margin-top: 5px;">Jefes: {total_jefes} | Subalternos: {total_subalternos}</div>
                                 </div>
                             """
                         else:
@@ -785,9 +733,9 @@ def vista_dependencia():
                             
                             html_monto = f"""
                                 <div class="monto-box">
-                                    <div style="font-size: 0.8rem; color: #555; font-weight: bold;">TOTAL ESTIMADO</div>
+                                    <div style="font-size: 0.9rem; color: #555; font-weight: bold;">TOTAL ESTIMADO</div>
                                     <div class="monto-total">${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos}</div>
+                                    <div style="font-size: 0.8rem; color: #666; margin-top: 5px;">Jefes: {total_jefes} | Subalternos: {total_subalternos}</div>
                                 </div>
                             """
                         
@@ -903,135 +851,6 @@ def vista_dependencia():
         if not data.empty and COL_DEP in data.columns:
             str_lit.dataframe(data[data[COL_DEP].astype(str) == str(str_lit.session_state.dependencia)], use_container_width=True)
 
-# --- VISTA DE LA CENTRAL (SOLO LECTURA) ---
-def vista_central():
-    nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Central")
-    saludo = obtener_saludo(nombre_efectivo)
-    
-    str_lit.sidebar.markdown(f"**{nombre_efectivo}** (CENTRAL - SOLO LECTURA)")
-    boton_refrescar()
-    if str_lit.sidebar.button("🚪 Cerrar Sesión"): str_lit.session_state.autenticado = False; str_lit.rerun()
-
-    str_lit.markdown(f"### {saludo}")
-    
-    # ELIMINAMOS EL TÍTULO GIGANTE Y PONEMOS UN SUBTÍTULO
-    str_lit.markdown("#### 📊 Resumen General")
-    
-    data = cargar_servicios_df()
-    df_asist = cargar_asistencia_digital_df()
-
-    total_servicios = len(data) if not data.empty else 0
-    total_monto = 0
-    pendientes_asist = 0
-    
-    if not data.empty:
-        for _, r in data.iterrows():
-            try: total_monto += float(r.get('Monto Total', 0))
-            except: pass
-        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-            df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
-            pendientes_asist = len(data) - len(df_agrupado)
-        else:
-            pendientes_asist = len(data)
-
-    c1, c2, c3 = str_lit.columns(3)
-    with c1:
-        str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Total Servicios</div><div class="kpi-value">{total_servicios}</div></div>', unsafe_allow_html=True)
-    with c2:
-        str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Monto Facturado</div><div class="kpi-value">${total_monto:,.0f}</div></div>', unsafe_allow_html=True)
-    with c3:
-        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asist.</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
-    
-    str_lit.markdown("<br>", unsafe_allow_html=True)
-
-    tab_exp, tab_asist = str_lit.tabs(["📄 Expedientes (Para Descargar)", "📊 Planillas de Asistencia (Para Descargar)"])
-
-    with tab_exp:
-        str_lit.subheader("Listado de Expedientes")
-        if not data.empty:
-            busqueda = str_lit.text_input("🔍 Buscar por ID, Evento, Organizador o Dependencia:", key="busq_central")
-            
-            df_filtrado = data.copy()
-            if busqueda:
-                mask = (
-                    df_filtrado[COL_ID_SERV].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_DEP].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_TIPO_EV].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_ORGANIZADOR].astype(str).str.contains(busqueda, case=False, na=False)
-                )
-                df_filtrado = df_filtrado[mask]
-
-            str_lit.dataframe(df_filtrado, use_container_width=True)
-            
-            opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado.iterrows()]
-            if opciones:
-                elegido = str_lit.selectbox("Seleccionar servicio para descargar PDF", options=opciones, key="sel_central")
-                if elegido:
-                    id_sel = elegido.split(" - ")[0]
-                    row_data = data[data[COL_ID_SERV].astype(str) == id_sel].iloc[0]
-                    str_lit.markdown("---")
-                    
-                    if str_lit.button("🚀 Generar PDF con Constancias"):
-                        with str_lit.spinner("Generando PDF..."):
-                            pdf_path = generar_pdf_servicio(row_data)
-                            with open(pdf_path, "rb") as f: pdf_bytes = f.read()
-                            os.unlink(pdf_path)
-                            
-                            nombre_ev = limpiar_texto_archivo(row_data.get(COL_TIPO_EV, ""))
-                            fec_sel = str(row_data.get(COL_FECHA, ""))
-                            try:
-                                partes_fecha = fec_sel.split("/")
-                                fecha_formateada = f"{partes_fecha[0].zfill(2)}{partes_fecha[1].zfill(2)}{partes_fecha[2][-2:]}" if len(partes_fecha) == 3 else fec_sel.replace("/", "")
-                            except: fecha_formateada = fec_sel.replace("/", "")
-                            
-                            nombre_archivo = f"Contratacion_Servicio_Adicional_{nombre_ev}_{fecha_formateada}.pdf".replace(" ", "_")
-                            str_lit.download_button(label=f"📥 Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
-
-    with tab_asist:
-        str_lit.subheader("Listado de Planillas de Asistencia")
-        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-            df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
-            if COL_ID_SERV in data.columns:
-                df_resumen = pd.merge(df_agrupado, data, on=COL_ID_SERV, how="left")
-            else:
-                df_resumen = df_agrupado
-                df_resumen[COL_TIPO_EV] = "Evento Desconocido"; df_resumen[COL_FECHA] = ""; df_resumen[COL_UBI] = ""
-
-            busqueda_asist = str_lit.text_input("🔍 Buscar evento por nombre:", key="busq_asist_central")
-            if busqueda_asist:
-                df_resumen = df_resumen[df_resumen[COL_TIPO_EV].astype(str).str.contains(busqueda_asist, case=False, na=False)]
-
-            cols_a_mostrar = [COL_ID_SERV, COL_TIPO_EV, COL_FECHA, "Efectivos_Cargados"]
-            str_lit.dataframe(df_resumen[cols_a_mostrar], use_container_width=True)
-            str_lit.markdown("---")
-            
-            opciones_eventos = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} - {r.get(COL_FECHA, '')} ({r.get(COL_UBI, '')})" for _, r in df_resumen.iterrows()]
-            evento_elegido = str_lit.selectbox("Seleccioná el evento para descargar la planilla:", options=opciones_eventos, key="sel_asist_central")
-            
-            if evento_elegido:
-                id_sel_asist = evento_elegido.split(" | ")[0]
-                df_filtrado_evento = df_asist[df_asist[COL_ID_SERV].astype(str) == id_sel_asist]
-                row_serv_asist = df_resumen[df_resumen[COL_ID_SERV].astype(str) == id_sel_asist].iloc[0]
-                
-                if str_lit.button("📄 Generar Reporte Web (HTML)"):
-                    with str_lit.spinner("Generando reporte..."):
-                        html_content = generar_reporte_html(
-                            df_filtrado_evento, id_sel_asist, str(row_serv_asist.get(COL_TIPO_EV, "")), 
-                            str(row_serv_asist.get(COL_FECHA, "")), str(row_serv_asist.get(COL_HORARIO, "")),
-                            str(row_serv_asist.get(COL_UBI, ""))
-                        )
-                        
-                        nombre_ev = limpiar_texto_archivo(row_serv_asist.get(COL_TIPO_EV, ""))
-                        fec_sel = str(row_serv_asist.get(COL_FECHA, ""))
-                        nombre_archivo = f"Asistencia_{nombre_ev}_{fec_sel.replace('/','-')}.html"
-                        
-                        str_lit.download_button(
-                            label=f"📥 Descargar {nombre_archivo}", data=html_content, file_name=nombre_archivo,
-                            mime="text/html", help="Descargá este archivo y envialo por WhatsApp."
-                        )
-        else:
-            str_lit.info("Aún no hay registros de asistencia.")
-
 # --- PANEL DE ADMINISTRACIÓN CON DASHBOARD ---
 def vista_admin():
     nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Administrador General")
@@ -1055,13 +874,12 @@ def vista_admin():
     if str_lit.sidebar.button("🚪 Cerrar Sesión"): str_lit.session_state.autenticado = False; str_lit.rerun()
 
     str_lit.markdown(f"### {saludo}")
-    
-    # ELIMINADO EL TÍTULO GIGANTE, REEMPLAZADO POR SUBTÍTULO
-    str_lit.markdown("#### 📊 Resumen General")
+    str_lit.title("📋 Control General y Despacho a Central")
     
     data = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
+    # --- DASHBOARD DE KPIs (Tarjetas de Resumen) ---
     total_servicios = len(data) if not data.empty else 0
     total_monto = 0
     pendientes_asist = 0
@@ -1070,6 +888,7 @@ def vista_admin():
         for _, r in data.iterrows():
             try: total_monto += float(r.get('Monto Total', 0))
             except: pass
+        
         if not df_asist.empty and COL_ID_SERV in df_asist.columns:
             df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
             pendientes_asist = len(data) - len(df_agrupado)
@@ -1090,13 +909,15 @@ def vista_admin():
     
     str_lit.markdown("<br>", unsafe_allow_html=True)
 
+    # --- PESTAÑAS DE GESTIÓN ---
     tab_exp, tab_enlaces, tab_asist, tab_depuracion = str_lit.tabs([
         "📄 Expedientes", "📲 Enlaces (Asistencia)", "📊 Asistencias Digitales", "🧹 Mantenimiento"
     ])
 
     with tab_exp:
-        str_lit.subheader("Gestión de Expedientes")
+        str_lit.subheader("Gestión de Expedientes (Central)")
         if not data.empty:
+            # --- BARRA DE BÚSQUEDA AVANZADA ---
             busqueda = str_lit.text_input("🔍 Buscar por ID, Evento, Organizador o Dependencia:", key="busq_exp")
             
             filtro_estado = str_lit.radio("Filtrar expedientes:", ["Todas", "Pendientes", "Enviadas"], horizontal=True, key="filtro_exp")
@@ -1128,6 +949,7 @@ def vista_admin():
                     row_data = data[data[COL_ID_SERV].astype(str) == id_sel].iloc[0]
                     str_lit.markdown("---")
                     
+                    # --- BOTÓN DE SUSPENSIÓN CON CONFIRMACIÓN ---
                     with str_lit.expander("🚨 Opciones de Suspensión"):
                         motivo_susp = str_lit.radio("Motivo:", ["Cancelación Definitiva", "Reprogramación"], key=f"susp_mot_{id_sel}")
                         nueva_fecha = None
@@ -1331,8 +1153,6 @@ elif not str_lit.session_state.autenticado:
     login()
 elif str_lit.session_state.rol == "Administrador":
     vista_admin()
-elif str_lit.session_state.rol == "Central":
-    vista_central()
 elif modo_mantenimiento_activo:
     str_lit.markdown("""<div style="text-align: center; padding: 4rem 2rem;"><h1>🛠️ SITIO EN MANTENIMIENTO</h1><p style="font-size: 1.2rem; color: #555;">Por favor intente nuevamente en unos momentos.</p></div>""", unsafe_allow_html=True)
     if str_lit.button("🚪 Cerrar Sesión"): str_lit.session_state.autenticado = False; str_lit.rerun()
