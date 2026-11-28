@@ -634,15 +634,6 @@ def _pdf_safe(valor) -> str:
     )
     return txt.encode("latin-1", errors="replace").decode("latin-1")
 
-def _pdf_safe(valor) -> str:
-    txt = "" if valor is None else str(valor)
-    txt = (
-        txt.replace("🟢", "[OK] ")
-        .replace("🟡", "[PEND] ")
-        .replace("🔴", "[SUSP] ")
-    )
-    return txt.encode("latin-1", errors="replace").decode("latin-1")
-
 def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str) -> pd.DataFrame:
     if df.empty or col_fecha not in df.columns:
         return df
@@ -664,7 +655,13 @@ def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str) -> pd.DataFrame:
     df_copia = df_copia.sort_values(by="_orden_fecha", ascending=True, kind="mergesort").drop(columns=["_orden_fecha"])
     return df_copia
 
-def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame = None, incluir_comprobantes: bool = True, titulo_filtro: str = "") -> str:
+def generar_pdf_consolidado(
+    df_servicios: pd.DataFrame,
+    df_asist: pd.DataFrame = None,
+    incluir_comprobantes: bool = True,
+    incluir_asistencias: bool = True,
+    titulo_filtro: str = "",
+) -> str:
     df_servicios = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
 
     pdf = FPDF()
@@ -725,10 +722,11 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
         pdf.cell(24, 7, f"{monto_txt} ", 1, 0, "R")
         pdf.cell(16, 7, asist_txt, 1, 1, "C")
 
-    # --- DETALLE + COMPROBANTE POR CADA SERVICIO ---
+    # --- DETALLE + ASISTENCIA + COMPROBANTE POR CADA SERVICIO ---
     for _, row in df_servicios.iterrows():
         pdf.add_page()
         id_full = _pdf_safe(str(row.get(COL_ID_SERV, "")))
+        id_raw = str(row.get(COL_ID_SERV, "")).strip()
         _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", _pdf_safe(str(row.get(COL_REGIONAL, ""))))
 
         pdf.set_font("helvetica", "B", 10)
@@ -752,6 +750,46 @@ def generar_pdf_consolidado(df_servicios: pd.DataFrame, df_asist: pd.DataFrame =
 
         url_comp = str(row.get(col_comp, "")).strip()
         fila_d("Link Comprobante", url_comp if url_comp.startswith("http") else "No adjuntado")
+
+        # --- PLANILLA DE ASISTENCIA DEL SERVICIO ---
+        if incluir_asistencias:
+            pdf.ln(3)
+            pdf.set_font("helvetica", "B", 9)
+            pdf.set_fill_color(0, 32, 96)
+            pdf.set_text_color(255, 255, 255)
+            pdf.cell(190, 6, f"  PLANILLA DE ASISTENCIA CARGADA ({id_full})", 1, 1, "L", True)
+            pdf.set_text_color(0, 0, 0)
+
+            df_ev_asist = pd.DataFrame()
+            if df_asist is not None and not df_asist.empty and COL_ID_SERV in df_asist.columns:
+                df_ev_asist = df_asist[df_asist[COL_ID_SERV].astype(str).str.strip() == id_raw]
+
+            if df_ev_asist.empty:
+                pdf.set_font("helvetica", "I", 8)
+                pdf.cell(190, 6, " Sin personal registrado en Asistencia Digital para este servicio.", 1, 1, "L")
+            else:
+                pdf.set_font("helvetica", "B", 8)
+                pdf.set_fill_color(230, 235, 245)
+                pdf.cell(42, 6, " Puesto", 1, 0, "L", True)
+                pdf.cell(26, 6, " DNI", 1, 0, "L", True)
+                pdf.cell(38, 6, " Jerarquia", 1, 0, "L", True)
+                pdf.cell(64, 6, " Nombre y Apellido", 1, 0, "L", True)
+                pdf.cell(20, 6, " Firma", 1, 1, "C", True)
+
+                pdf.set_font("helvetica", "", 8)
+                for _, a_row in df_ev_asist.iterrows():
+                    puesto_txt = _pdf_safe(str(a_row.get("Puesto Asignado", ""))[:24])
+                    dni_txt = _pdf_safe(str(a_row.get("DNI", ""))[:12])
+                    jer_txt = _pdf_safe(str(a_row.get("Jerarquía", a_row.get("Jerarquia", "")))[:22])
+                    nom_txt = _pdf_safe(str(a_row.get("Nombre y Apellido", ""))[:38])
+                    firma_val = str(a_row.get("Enlace Firma", "")).strip()
+                    firma_txt = "Si" if (firma_val.startswith("data:image") or firma_val.startswith("http")) else "-"
+
+                    pdf.cell(42, 6, f" {puesto_txt}", 1, 0, "L")
+                    pdf.cell(26, 6, f" {dni_txt}", 1, 0, "L")
+                    pdf.cell(38, 6, f" {jer_txt}", 1, 0, "L")
+                    pdf.cell(64, 6, f" {nom_txt}", 1, 0, "L")
+                    pdf.cell(20, 6, firma_txt, 1, 1, "C")
 
         if incluir_comprobantes and url_comp.startswith("http"):
             img_data = descargar_imagen_drive(url_comp)
@@ -807,16 +845,21 @@ def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, ra
             default=opciones_cons if marcar_todos else [],
             key=f"ms_{prefijo_key}_{len(df_filtrado)}",
         )
-        incluir_comp = str_lit.checkbox("Incluir imagen de comprobante de pago de cada servicio", value=True, key=f"chk_comp_{prefijo_key}")
+        c_opt1, c_opt2 = str_lit.columns(2)
+        with c_opt1:
+            incluir_comp = str_lit.checkbox("Incluir comprobante de pago", value=True, key=f"chk_comp_{prefijo_key}")
+        with c_opt2:
+            incluir_asist = str_lit.checkbox("Incluir planillas de asistencia", value=True, key=f"chk_asist_{prefijo_key}")
 
         if sel_cons and str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
             ids_sel = {x.split(" | ")[0].strip() for x in sel_cons}
             df_para_pdf = df_filtrado[df_filtrado[COL_ID_SERV].astype(str).isin(ids_sel)]
-            with str_lit.spinner("Armando PDF consolidado con comprobantes..."):
+            with str_lit.spinner("Armando PDF consolidado con asistencias y comprobantes..."):
                 ruta_pdf = generar_pdf_consolidado(
                     df_para_pdf,
                     df_asist=df_asist,
                     incluir_comprobantes=incluir_comp,
+                    incluir_asistencias=incluir_asist,
                     titulo_filtro=rango_txt,
                 )
                 with open(ruta_pdf, "rb") as f:
