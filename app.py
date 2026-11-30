@@ -997,6 +997,13 @@ def _bloque_consolidado_ui(
                 "fila": r,
             }
 
+        # Aplicar reseteos pendientes ANTES de instanciar widgets en este ciclo
+        key_reset_lista = f"reset_claves_{prefijo_key}"
+        claves_a_resetear = str_lit.session_state.pop(key_reset_lista, None)
+        if claves_a_resetear:
+            for c_reset in claves_a_resetear:
+                str_lit.session_state[c_reset] = False
+
         fechas_validas = [
             d for d in (_parsear_fecha_corta(v) for v in df_todo_ord.get(COL_FECHA, []))
             if d is not None
@@ -1036,12 +1043,10 @@ def _bloque_consolidado_ui(
         if str_lit.button("🔍 Mostrar servicios de esta fecha / rango", key=f"btn_ver_fecha_{prefijo_key}"):
             str_lit.session_state[key_fecha_activa] = True
 
-        # Si el usuario cambió la fecha manualmente respecto a la última consultada, mostramos directamente
         key_last_rango = f"last_rango_cons_{prefijo_key}"
         rango_actual = (f_desde, f_hasta)
         if str_lit.session_state.get(key_last_rango) != rango_actual:
             str_lit.session_state[key_last_rango] = rango_actual
-            # Solo activa si el usuario tocó los date_input después del primer render
             if f"init_rango_{prefijo_key}" in str_lit.session_state:
                 str_lit.session_state[key_fecha_activa] = True
             else:
@@ -1076,8 +1081,9 @@ def _bloque_consolidado_ui(
                         str_lit.rerun()
                 with b2:
                     if str_lit.button("⬜ Desmarcar este tramo", key=f"btn_desmarcar_tramo_{prefijo_key}"):
-                        for uid, _ in filas_visibles:
-                            str_lit.session_state[mapa_todos[uid]["clave_chk"]] = False
+                        str_lit.session_state[key_reset_lista] = [
+                            mapa_todos[uid]["clave_chk"] for uid, _ in filas_visibles
+                        ]
                         str_lit.rerun()
 
                 for uid, texto_item in filas_visibles:
@@ -1098,8 +1104,9 @@ def _bloque_consolidado_ui(
                 str_lit.markdown(f"**Servicios anexados para el informe ({len(uids_anexados)}):**")
             with c_res2:
                 if str_lit.button("🗑️ Limpiar todo", key=f"btn_limpiar_todo_{prefijo_key}"):
-                    for info in mapa_todos.values():
-                        str_lit.session_state[info["clave_chk"]] = False
+                    str_lit.session_state[key_reset_lista] = [
+                        info["clave_chk"] for info in mapa_todos.values()
+                    ]
                     str_lit.rerun()
 
             filas_sel = []
