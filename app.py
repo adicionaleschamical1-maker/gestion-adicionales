@@ -943,19 +943,41 @@ def _bloque_consolidado_ui(
     df_total: pd.DataFrame = None,
 ):
     base_filtrados = df_filtrado if df_filtrado is not None else pd.DataFrame()
-    base_amplia = df_total if (df_total is not None and not df_total.empty) else base_filtrados
+
+    key_hist = f"hist_cons_{prefijo_key}"
+    if key_hist not in str_lit.session_state:
+        str_lit.session_state[key_hist] = pd.DataFrame()
+
+    if not base_filtrados.empty:
+        hist_prev = str_lit.session_state[key_hist]
+        if hist_prev.empty:
+            str_lit.session_state[key_hist] = base_filtrados.copy()
+        else:
+            combinado = pd.concat([hist_prev, base_filtrados], ignore_index=True)
+            if COL_ID_SERV in combinado.columns:
+                combinado = combinado.drop_duplicates(subset=[COL_ID_SERV], keep="last")
+            else:
+                combinado = combinado.drop_duplicates()
+            str_lit.session_state[key_hist] = combinado
+
+    if df_total is not None and not df_total.empty:
+        base_amplia = df_total.copy()
+    elif not str_lit.session_state[key_hist].empty:
+        base_amplia = str_lit.session_state[key_hist].copy()
+    else:
+        base_amplia = base_filtrados.copy()
 
     if base_filtrados.empty and base_amplia.empty:
         return
 
     with str_lit.expander("🖨️ Generar PDF Consolidado para Imprimir y Tachar"):
-        usar_segmento_propio = str_lit.checkbox(
-            "Filtrar por segmento de fechas propio (Desde / Hasta)",
-            value=False,
-            key=f"chk_seg_{prefijo_key}",
+        usar_rango_propio = str_lit.checkbox(
+            "Filtrar por fecha / rango dentro del consolidado (ej. un día puntual o un rango)",
+            value=True if not base_amplia.empty else False,
+            key=f"chk_rango_cons_{prefijo_key}",
         )
 
-        if usar_segmento_propio and not base_amplia.empty:
+        if usar_rango_propio and not base_amplia.empty:
             fechas_validas = [
                 d for d in (_parsear_fecha_corta(v) for v in base_amplia.get(COL_FECHA, []))
                 if d is not None
@@ -965,9 +987,21 @@ def _bloque_consolidado_ui(
 
             c_f1, c_f2 = str_lit.columns(2)
             with c_f1:
-                f_desde = str_lit.date_input("Desde", value=min_f, min_value=min_f, max_value=max_f, key=f"f_desde_{prefijo_key}")
+                f_desde = str_lit.date_input(
+                    "Desde",
+                    value=min_f,
+                    min_value=min_f,
+                    max_value=max_f,
+                    key=f"f_desde_cons_{prefijo_key}",
+                )
             with c_f2:
-                f_hasta = str_lit.date_input("Hasta", value=max_f, min_value=min_f, max_value=max_f, key=f"f_hasta_{prefijo_key}")
+                f_hasta = str_lit.date_input(
+                    "Hasta",
+                    value=max_f,
+                    min_value=min_f,
+                    max_value=max_f,
+                    key=f"f_hasta_cons_{prefijo_key}",
+                )
 
             if f_desde > f_hasta:
                 str_lit.warning("La fecha 'Desde' no puede ser mayor que 'Hasta'.")
@@ -979,54 +1013,96 @@ def _bloque_consolidado_ui(
                     and f_desde <= _parsear_fecha_corta(v) <= f_hasta
                 )
             )
-            df_base = base_amplia[mask_seg].copy()
-            titulo_cons = f"Segmento {f_desde.strftime('%d/%m/%Y')} al {f_hasta.strftime('%d/%m/%Y')}"
+            df_rango = base_amplia[mask_seg].copy()
+            titulo_cons = (
+                f"Fecha {f_desde.strftime('%d/%m/%Y')}"
+                if f_desde == f_hasta
+                else f"Rango {f_desde.strftime('%d/%m/%Y')} al {f_hasta.strftime('%d/%m/%Y')}"
+            )
         else:
-            df_base = base_filtrados.copy()
+            df_rango = base_filtrados.copy() if not base_filtrados.empty else base_amplia.copy()
             titulo_cons = rango_txt
 
-        if df_base.empty:
-            str_lit.info("No hay servicios en el segmento seleccionado.")
-            return
+        df_todo_ord = _ordenar_df_por_fecha_asc(base_amplia, COL_FECHA)
+        df_rango_ord = _ordenar_df_por_fecha_asc(df_rango, COL_FECHA)
 
-        df_ordenado = _ordenar_df_por_fecha_asc(df_base, COL_FECHA)
-
-        buscar_txt = str_lit.text_input(
-            "Buscar dentro de la lista (opcional: fecha, ID, evento o dependencia):",
-            value="",
-            key=f"txt_busq_seg_{prefijo_key}",
-        ).strip().lower()
-
-        str_lit.markdown("**Marcá los servicios a incluir en el PDF:**")
-
-        seleccionados_idx = []
-        for idx, r in df_ordenado.iterrows():
+        mapa_todos = {}
+        claves_por_idx = {}
+        for idx, r in df_todo_ord.iterrows():
             id_val = str(r.get(COL_ID_SERV, "")).strip()
             fec_val = str(r.get(COL_FECHA, "")).strip()
             ev_val = str(r.get(COL_TIPO_EV, "")).strip()
             ubi_val = str(r.get(COL_UBI, "")).strip()
             dep_val = str(r.get(COL_DEP, "")).strip()
-
             detalle_ev = f"{ev_val} - {ubi_val}".strip(" -")
             texto_item = f"{fec_val} | {id_val} | {detalle_ev} ({dep_val})"
+            clave_chk = f"chk_anexo_{prefijo_key}_{id_val}_{idx}"
+            mapa_todos[idx] = (clave_chk, texto_item)
+            claves_por_idx[idx] = clave_chk
 
-            clave_unica = f"chk_srv_{prefijo_key}_{id_val}_{idx}"
+        buscar_txt = str_lit.text_input(
+            "Buscar dentro de los servicios mostrados (opcional: ID, evento, lugar o dependencia):",
+            value="",
+            key=f"txt_busq_cons_{prefijo_key}",
+        ).strip().lower()
 
+        filas_visibles = []
+        for idx, r in df_rango_ord.iterrows():
+            _, texto_item = mapa_todos[idx]
             if buscar_txt and buscar_txt not in texto_item.lower():
-                if str_lit.session_state.get(clave_unica, False):
-                    seleccionados_idx.append(idx)
                 continue
+            filas_visibles.append((idx, texto_item))
 
-            marcado = str_lit.checkbox(texto_item, value=True, key=clave_unica)
-            if marcado:
-                seleccionados_idx.append(idx)
+        if filas_visibles:
+            b1, b2, b3 = str_lit.columns([1.4, 1.4, 1.2])
+            with b1:
+                if str_lit.button("✅ Marcar todos los visibles", key=f"btn_marcar_vis_{prefijo_key}"):
+                    for idx, _ in filas_visibles:
+                        str_lit.session_state[claves_por_idx[idx]] = True
+                    str_lit.rerun()
+            with b2:
+                if str_lit.button("⬜ Desmarcar visibles", key=f"btn_desmarcar_vis_{prefijo_key}"):
+                    for idx, _ in filas_visibles:
+                        str_lit.session_state[claves_por_idx[idx]] = False
+                    str_lit.rerun()
+            with b3:
+                if str_lit.button("🗑️ Limpiar anexados", key=f"btn_limpiar_anex_{prefijo_key}"):
+                    for clave_chk in claves_por_idx.values():
+                        str_lit.session_state[clave_chk] = False
+                    str_lit.rerun()
 
-        if not seleccionados_idx:
-            str_lit.info("Marcá al menos un servicio con su tilde para armar el PDF.")
-            return
+        str_lit.markdown("**Marcá los servicios para ir anexándolos al informe:**")
 
-        df_para_pdf = df_ordenado.loc[seleccionados_idx]
-        str_lit.caption(f"Servicios seleccionados: {len(df_para_pdf)}")
+        if not filas_visibles:
+            str_lit.info("No hay servicios que coincidan con el filtro/búsqueda actual.")
+        else:
+            for idx, texto_item in filas_visibles:
+                clave_chk = claves_por_idx[idx]
+                if clave_chk not in str_lit.session_state:
+                    str_lit.session_state[clave_chk] = False
+                str_lit.checkbox(texto_item, key=clave_chk)
+
+        indices_anexados = [
+            idx for idx, clave_chk in claves_por_idx.items()
+            if bool(str_lit.session_state.get(clave_chk, False))
+        ]
+
+        if indices_anexados:
+            str_lit.markdown("---")
+            str_lit.markdown(f"**Servicios anexados para el informe ({len(indices_anexados)}):**")
+            for idx in indices_anexados:
+                _, txt_anex = mapa_todos[idx]
+                str_lit.caption(f"• {txt_anex}")
+            df_para_pdf = df_todo_ord.loc[indices_anexados]
+            titulo_final = (
+                titulo_cons
+                if len(indices_anexados) == len(df_rango_ord) and not buscar_txt
+                else f"Selección anexada ({len(df_para_pdf)} servicios)"
+            )
+        else:
+            df_para_pdf = pd.DataFrame()
+            titulo_final = titulo_cons
+            str_lit.info("Todavía no marcaste ningún servicio. Tildá los que necesitás para anexarlos.")
 
         c_opt1, c_opt2 = str_lit.columns(2)
         with c_opt1:
@@ -1034,7 +1110,7 @@ def _bloque_consolidado_ui(
         with c_opt2:
             incluir_asist = str_lit.checkbox("Incluir planillas de asistencia", value=True, key=f"chk_asist_{prefijo_key}")
 
-        if str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
+        if not df_para_pdf.empty and str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
             reg_usuario_actual = str(str_lit.session_state.get("regional", "") or "").strip()
             with str_lit.spinner("Armando PDF consolidado con asistencias y comprobantes..."):
                 ruta_pdf = generar_pdf_consolidado(
@@ -1042,7 +1118,7 @@ def _bloque_consolidado_ui(
                     df_asist=df_asist,
                     incluir_comprobantes=incluir_comp,
                     incluir_asistencias=incluir_asist,
-                    titulo_filtro=titulo_cons,
+                    titulo_filtro=titulo_final,
                     regional_usuario=reg_usuario_actual,
                 )
                 with open(ruta_pdf, "rb") as f:
