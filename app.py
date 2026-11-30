@@ -982,24 +982,26 @@ def _bloque_consolidado_ui(
                 d for d in (_parsear_fecha_corta(v) for v in base_amplia.get(COL_FECHA, []))
                 if d is not None
             ]
-            min_f = min(fechas_validas) if fechas_validas else datetime.date.today()
+      min_f = min(fechas_validas) if fechas_validas else datetime.date.today()
             max_f = max(fechas_validas) if fechas_validas else datetime.date.today()
+            limite_min = min(min_f - datetime.timedelta(days=60), datetime.date(2024, 1, 1))
+            limite_max = max(max_f + datetime.timedelta(days=60), datetime.date.today() + datetime.timedelta(days=30))
 
             c_f1, c_f2 = str_lit.columns(2)
             with c_f1:
                 f_desde = str_lit.date_input(
                     "Desde",
                     value=min_f,
-                    min_value=min_f,
-                    max_value=max_f,
+                    min_value=limite_min,
+                    max_value=limite_max,
                     key=f"f_desde_cons_{prefijo_key}",
                 )
             with c_f2:
                 f_hasta = str_lit.date_input(
                     "Hasta",
                     value=max_f,
-                    min_value=min_f,
-                    max_value=max_f,
+                    min_value=limite_min,
+                    max_value=limite_max,
                     key=f"f_hasta_cons_{prefijo_key}",
                 )
 
