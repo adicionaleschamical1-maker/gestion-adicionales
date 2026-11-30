@@ -920,21 +920,82 @@ def generar_pdf_consolidado(
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
-def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, rango_txt: str, prefijo_key: str):
-    if df_filtrado.empty:
-        return
-    with str_lit.expander("🖨️ Generar PDF Consolidado para Imprimir y Tachar"):
-        opciones_cons = [
-            f"{r.get(COL_ID_SERV, '')} | {r.get(COL_FECHA, '')} | {r.get(COL_TIPO_EV, '')} ({r.get(COL_DEP, '')})"
-            for _, r in df_filtrado.iterrows()
-        ]
-        marcar_todos = str_lit.checkbox("Incluir todos los servicios filtrados", value=True, key=f"chk_all_{prefijo_key}_{len(df_filtrado)}")
-        sel_cons = str_lit.multiselect(
-            "Elegí los servicios a incluir en el PDF:",
-            options=opciones_cons,
-            default=opciones_cons if marcar_todos else [],
-            key=f"ms_{prefijo_key}_{len(df_filtrado)}",
+def _bloque_consolidado_ui(
+    df_filtrado: pd.DataFrame,
+    df_asist: pd.DataFrame,
+    rango_txt: str,
+    prefijo_key: str,
+    df_total: pd.DataFrame = None,
+):
+    base_filtrados = df_filtrado if df_filtrado is not None else pd.DataFrame()
+
+    key_hist = f"hist_cons_{prefijo_key}"
+    if key_hist not in str_lit.session_state:
+        str_lit.session_state[key_hist] = pd.DataFrame()
+
+    if not base_filtrados.empty:
+        hist_prev = str_lit.session_state[key_hist]
+        if hist_prev.empty:
+            str_lit.session_state[key_hist] = base_filtrados.copy()
+        else:
+            combinado = pd.concat([hist_prev, base_filtrados], ignore_index=True)
+            if COL_ID_SERV in combinado.columns:
+                combinado = combinado.drop_duplicates(subset=[COL_ID_SERV], keep="last")
+            else:
+                combinado = combinado.drop_duplicates()
+            str_lit.session_state[key_hist] = combinado
+
+    df_disponibles = (
+        df_total.copy()
+        if (df_total is not None and not df_total.empty)
+        else (
+            str_lit.session_state[key_hist].copy()
+            if not str_lit.session_state[key_hist].empty
+            else base_filtrados.copy()
         )
+    )
+
+    if df_disponibles.empty:
+        return
+
+    with str_lit.expander("🖨️ Generar PDF Consolidado para Imprimir y Tachar"):
+        buscar_txt = str_lit.text_input(
+            "Buscar servicio puntual (por ID, fecha ej. 07/11, evento, predio o dependencia):",
+            value="",
+            placeholder="Ej: 07/11, Cancha, Baile, CHAM-...",
+            key=f"txt_buscar_cons_{prefijo_key}",
+        ).strip().lower()
+
+        df_ordenado = _ordenar_df_por_fecha_asc(df_disponibles, COL_FECHA)
+
+        etiquetas_a_idx = {}
+        opciones_cons = []
+        for idx, r in df_ordenado.iterrows():
+            id_val = str(r.get(COL_ID_SERV, "")).strip()
+            fec_val = str(r.get(COL_FECHA, "")).strip()
+            ev_val = str(r.get(COL_TIPO_EV, "")).strip()
+            ubi_val = str(r.get(COL_UBI, "")).strip()
+            dep_val = str(r.get(COL_DEP, "")).strip()
+
+            texto_busqueda = f"{id_val} {fec_val} {ev_val} {ubi_val} {dep_val}".lower()
+            if buscar_txt and buscar_txt not in texto_busqueda:
+                continue
+
+            etiqueta = f"{id_val} | {fec_val} | {ev_val} - {ubi_val} ({dep_val}) [{idx}]".replace(" -  (", " (")
+            opciones_cons.append(etiqueta)
+            etiquetas_a_idx[etiqueta] = idx
+
+        if not opciones_cons:
+            str_lit.warning(f"No se encontraron servicios que coincidan con '{buscar_txt}'.")
+            return
+
+        sel_cons = str_lit.multiselect(
+            "Elegí el o los servicios puntuales para el PDF:",
+            options=opciones_cons,
+            default=[],
+            key=f"ms_puntual_{prefijo_key}_{len(opciones_cons)}_{buscar_txt}",
+        )
+
         c_opt1, c_opt2 = str_lit.columns(2)
         with c_opt1:
             incluir_comp = str_lit.checkbox("Incluir comprobante de pago", value=True, key=f"chk_comp_{prefijo_key}")
@@ -942,16 +1003,17 @@ def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, ra
             incluir_asist = str_lit.checkbox("Incluir planillas de asistencia", value=True, key=f"chk_asist_{prefijo_key}")
 
         if sel_cons and str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
-            ids_sel = {x.split(" | ")[0].strip() for x in sel_cons}
-            df_para_pdf = df_filtrado[df_filtrado[COL_ID_SERV].astype(str).isin(ids_sel)]
+            indices_sel = [etiquetas_a_idx[x] for x in sel_cons if x in etiquetas_a_idx]
+            df_para_pdf = df_ordenado.loc[indices_sel]
             reg_usuario_actual = str(str_lit.session_state.get("regional", "") or "").strip()
-            with str_lit.spinner("Armando PDF consolidado con asistencias y comprobantes..."):
+
+            with str_lit.spinner("Armando PDF consolidado..."):
                 ruta_pdf = generar_pdf_consolidado(
                     df_para_pdf,
                     df_asist=df_asist,
                     incluir_comprobantes=incluir_comp,
                     incluir_asistencias=incluir_asist,
-                    titulo_filtro=rango_txt,
+                    titulo_filtro=f"Selección puntual ({len(df_para_pdf)} serv.)",
                     regional_usuario=reg_usuario_actual,
                 )
                 with open(ruta_pdf, "rb") as f:
@@ -965,6 +1027,7 @@ def _bloque_consolidado_ui(df_filtrado: pd.DataFrame, df_asist: pd.DataFrame, ra
                 file_name=nombre_cons,
                 mime="application/pdf",
                 key=f"dl_{prefijo_key}",
+            )
             )
 def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
     html = "<html><head><meta charset='utf-8'>"
