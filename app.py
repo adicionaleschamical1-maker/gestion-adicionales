@@ -1028,7 +1028,6 @@ def _bloque_consolidado_ui(
                 mime="application/pdf",
                 key=f"dl_{prefijo_key}",
             )
-            )
 def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
     html = "<html><head><meta charset='utf-8'>"
     html += "<style>"
