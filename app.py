@@ -970,6 +970,13 @@ def _bloque_consolidado_ui(
     if base_filtrados.empty and base_amplia.empty:
         return
 
+    def _uid_fila(r: pd.Series, pos: int) -> str:
+        id_v = str(r.get(COL_ID_SERV, "")).strip()
+        fec_v = str(r.get(COL_FECHA, "")).strip()
+        ev_v = str(r.get(COL_TIPO_EV, "")).strip()
+        dep_v = str(r.get(COL_DEP, "")).strip()
+        return f"{id_v}__{fec_v}__{ev_v}__{dep_v}__{pos}"
+
     with str_lit.expander("🖨️ Generar PDF Consolidado para Imprimir y Tachar"):
         usar_rango_propio = str_lit.checkbox(
             "Filtrar por fecha / rango dentro del consolidado (ej. un día puntual o un rango)",
@@ -1025,12 +1032,12 @@ def _bloque_consolidado_ui(
             df_rango = base_filtrados.copy() if not base_filtrados.empty else base_amplia.copy()
             titulo_cons = rango_txt
 
-        df_todo_ord = _ordenar_df_por_fecha_asc(base_amplia, COL_FECHA)
-        df_rango_ord = _ordenar_df_por_fecha_asc(df_rango, COL_FECHA)
+        df_todo_ord = _ordenar_df_por_fecha_asc(base_amplia, COL_FECHA).reset_index(drop=True)
+        df_rango_ord = _ordenar_df_por_fecha_asc(df_rango, COL_FECHA).reset_index(drop=True)
 
+        # Mapa completo de servicios disponibles usando UID estable (no índice crudo)
         mapa_todos = {}
-        claves_por_idx = {}
-        for idx, r in df_todo_ord.iterrows():
+        for pos, r in df_todo_ord.iterrows():
             id_val = str(r.get(COL_ID_SERV, "")).strip()
             fec_val = str(r.get(COL_FECHA, "")).strip()
             ev_val = str(r.get(COL_TIPO_EV, "")).strip()
@@ -1038,9 +1045,14 @@ def _bloque_consolidado_ui(
             dep_val = str(r.get(COL_DEP, "")).strip()
             detalle_ev = f"{ev_val} - {ubi_val}".strip(" -")
             texto_item = f"{fec_val} | {id_val} | {detalle_ev} ({dep_val})"
-            clave_chk = f"chk_anexo_{prefijo_key}_{id_val}_{idx}"
-            mapa_todos[idx] = (clave_chk, texto_item)
-            claves_por_idx[idx] = clave_chk
+            uid = _uid_fila(r, pos)
+            clave_chk = f"chk_anexo_{prefijo_key}_{uid}"
+            mapa_todos[uid] = {
+                "clave_chk": clave_chk,
+                "texto": texto_item,
+                "id_serv": id_val,
+                "fila": r,
+            }
 
         buscar_txt = str_lit.text_input(
             "Buscar dentro de los servicios mostrados (opcional: ID, evento, lugar o dependencia):",
@@ -1049,28 +1061,45 @@ def _bloque_consolidado_ui(
         ).strip().lower()
 
         filas_visibles = []
-        for idx, r in df_rango_ord.iterrows():
-            _, texto_item = mapa_todos[idx]
+        for pos, r in df_rango_ord.iterrows():
+            uid = _uid_fila(r, pos)
+            if uid not in mapa_todos:
+                # Si no coincide por posición exacta, armamos entrada directa para no fallar jamás
+                id_val = str(r.get(COL_ID_SERV, "")).strip()
+                fec_val = str(r.get(COL_FECHA, "")).strip()
+                ev_val = str(r.get(COL_TIPO_EV, "")).strip()
+                ubi_val = str(r.get(COL_UBI, "")).strip()
+                dep_val = str(r.get(COL_DEP, "")).strip()
+                detalle_ev = f"{ev_val} - {ubi_val}".strip(" -")
+                texto_item = f"{fec_val} | {id_val} | {detalle_ev} ({dep_val})"
+                clave_chk = f"chk_anexo_{prefijo_key}_{uid}"
+                mapa_todos[uid] = {
+                    "clave_chk": clave_chk,
+                    "texto": texto_item,
+                    "id_serv": id_val,
+                    "fila": r,
+                }
+            texto_item = mapa_todos[uid]["texto"]
             if buscar_txt and buscar_txt not in texto_item.lower():
                 continue
-            filas_visibles.append((idx, texto_item))
+            filas_visibles.append((uid, texto_item))
 
         if filas_visibles:
             b1, b2, b3 = str_lit.columns([1.4, 1.4, 1.2])
             with b1:
                 if str_lit.button("✅ Marcar todos los visibles", key=f"btn_marcar_vis_{prefijo_key}"):
-                    for idx, _ in filas_visibles:
-                        str_lit.session_state[claves_por_idx[idx]] = True
+                    for uid, _ in filas_visibles:
+                        str_lit.session_state[mapa_todos[uid]["clave_chk"]] = True
                     str_lit.rerun()
             with b2:
                 if str_lit.button("⬜ Desmarcar visibles", key=f"btn_desmarcar_vis_{prefijo_key}"):
-                    for idx, _ in filas_visibles:
-                        str_lit.session_state[claves_por_idx[idx]] = False
+                    for uid, _ in filas_visibles:
+                        str_lit.session_state[mapa_todos[uid]["clave_chk"]] = False
                     str_lit.rerun()
             with b3:
                 if str_lit.button("🗑️ Limpiar anexados", key=f"btn_limpiar_anex_{prefijo_key}"):
-                    for clave_chk in claves_por_idx.values():
-                        str_lit.session_state[clave_chk] = False
+                    for info in mapa_todos.values():
+                        str_lit.session_state[info["clave_chk"]] = False
                     str_lit.rerun()
 
         str_lit.markdown("**Marcá los servicios para ir anexándolos al informe:**")
@@ -1078,27 +1107,29 @@ def _bloque_consolidado_ui(
         if not filas_visibles:
             str_lit.info("No hay servicios que coincidan con el filtro/búsqueda actual.")
         else:
-            for idx, texto_item in filas_visibles:
-                clave_chk = claves_por_idx[idx]
+            for uid, texto_item in filas_visibles:
+                clave_chk = mapa_todos[uid]["clave_chk"]
                 if clave_chk not in str_lit.session_state:
                     str_lit.session_state[clave_chk] = False
                 str_lit.checkbox(texto_item, key=clave_chk)
 
-        indices_anexados = [
-            idx for idx, clave_chk in claves_por_idx.items()
-            if bool(str_lit.session_state.get(clave_chk, False))
+        uids_anexados = [
+            uid for uid, info in mapa_todos.items()
+            if bool(str_lit.session_state.get(info["clave_chk"], False))
         ]
 
-        if indices_anexados:
+        if uids_anexados:
             str_lit.markdown("---")
-            str_lit.markdown(f"**Servicios anexados para el informe ({len(indices_anexados)}):**")
-            for idx in indices_anexados:
-                _, txt_anex = mapa_todos[idx]
-                str_lit.caption(f"• {txt_anex}")
-            df_para_pdf = df_todo_ord.loc[indices_anexados]
+            str_lit.markdown(f"**Servicios anexados para el informe ({len(uids_anexados)}):**")
+            filas_sel = []
+            for uid in uids_anexados:
+                info = mapa_todos[uid]
+                str_lit.caption(f"• {info['texto']}")
+                filas_sel.append(info["fila"])
+            df_para_pdf = pd.DataFrame(filas_sel).reset_index(drop=True)
             titulo_final = (
                 titulo_cons
-                if len(indices_anexados) == len(df_rango_ord) and not buscar_txt
+                if len(uids_anexados) == len(df_rango_ord) and not buscar_txt
                 else f"Selección anexada ({len(df_para_pdf)} servicios)"
             )
         else:
