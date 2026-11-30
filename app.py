@@ -976,13 +976,12 @@ def _bloque_consolidado_ui(
             value=True if not base_amplia.empty else False,
             key=f"chk_rango_cons_{prefijo_key}",
         )
-
-        if usar_rango_propio and not base_amplia.empty:
+if usar_rango_propio and not base_amplia.empty:
             fechas_validas = [
                 d for d in (_parsear_fecha_corta(v) for v in base_amplia.get(COL_FECHA, []))
                 if d is not None
             ]
-      min_f = min(fechas_validas) if fechas_validas else datetime.date.today()
+            min_f = min(fechas_validas) if fechas_validas else datetime.date.today()
             max_f = max(fechas_validas) if fechas_validas else datetime.date.today()
             limite_min = min(min_f - datetime.timedelta(days=60), datetime.date(2024, 1, 1))
             limite_max = max(max_f + datetime.timedelta(days=60), datetime.date.today() + datetime.timedelta(days=30))
