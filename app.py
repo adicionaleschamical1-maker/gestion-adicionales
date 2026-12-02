@@ -325,7 +325,7 @@ def _obtener_desglose_economico(fila: pd.Series) -> dict:
 def _render_asignacion_recursos(counter: int) -> dict:
     str_lit.markdown("---")
     str_lit.markdown("### 🚓 Asignación de Recursos")
-    str_lit.caption("Combustible de unidad móvil: 1 litro de Infinia Diesel cada 5 km recorridos.")
+    str_lit.caption("Combustible de unidad móvil: 1 litro de Infinia Diesel cada 5 km recorridos (contemplar recorrido total ida y vuelta).")
 
     cant_moviles = str_lit.number_input(
         "1. Cantidad de móviles",
@@ -335,11 +335,12 @@ def _render_asignacion_recursos(counter: int) -> dict:
         key=f"mov_cant_{counter}",
     )
     km_recorridos = str_lit.number_input(
-        "2. Distancia en kilómetros",
+        "2. Distancia total en kilómetros (ida y vuelta)",
         min_value=0.0,
         step=1.0,
         value=0.0,
         format="%.1f",
+        help="Ingresá la suma total de kilómetros del recorrido completo (ida + vuelta).",
         key=f"mov_km_{counter}",
     )
     precio_litro = str_lit.number_input(
@@ -359,7 +360,7 @@ def _render_asignacion_recursos(counter: int) -> dict:
             <div style="font-size: 0.8rem; color: #555; font-weight: bold;">COMBUSTIBLE UNIDAD MÓVIL</div>
             <div style="font-size: 1.15rem; font-weight: 800; color: #002060;">${calc["monto_combustible"]:,.2f}</div>
             <div style="font-size: 0.75rem; color: #666; margin-top: 2px;">
-                Móviles: {calc["cant_moviles"]} | Distancia: {calc["km_recorridos"]:.1f} km | Litros: {calc["litros_totales"]:.2f} L
+                Móviles: {calc["cant_moviles"]} | Recorrido (ida y vuelta): {calc["km_recorridos"]:.1f} km | Litros: {calc["litros_totales"]:.2f} L
             </div>
         </div>
         """,
