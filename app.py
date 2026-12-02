@@ -624,7 +624,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
     fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
 
-    seccion_titulo("2. RECURSOS Y MÓDULOS ASIGNADOS")
+    seccion_titulo("2. RECURSOS HUMANOS (MÓDULOS ASIGNADOS)")
     desglose = _obtener_desglose_economico(row)
     cant_mov = int(_parsear_monto(row.get('Cant Moviles', 0), 0))
     km_mov = _parsear_monto(row.get('Km Movil', 0), 0.0)
@@ -638,36 +638,35 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     subs_triple = int(float(row.get('Subalternos Triples', 0) or 0))
     
     pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(245, 247, 250)
-    pdf.cell(45, 6, " Módulo", 1, 0, 'L', True)
-    pdf.cell(35, 6, " Jefes", 1, 0, 'L', True)
-    pdf.cell(35, 6, " Subalternos", 1, 1, 'L', True)
+    pdf.cell(65, 6, " Módulo (Orden Mayor a Menor)", 1, 0, 'L', True)
+    pdf.cell(60, 6, " Jefes", 1, 0, 'L', True)
+    pdf.cell(65, 6, " Subalternos", 1, 1, 'L', True)
     
+    # Orden estricto de mayor a menor: Triple (12h) -> Doble (8h) -> Simple (4h)
     pdf.set_font("helvetica", "", 9)
-    if js_simple > 0 or subs_simple > 0:
-        pdf.cell(45, 6, " Simple (4h)", 1, 0, 'L'); pdf.cell(35, 6, f" {js_simple}", 1, 0, 'L'); pdf.cell(35, 6, f" {subs_simple}", 1, 1, 'L')
-    if js_doble > 0 or subs_doble > 0:
-        pdf.cell(45, 6, " Doble (8h)", 1, 0, 'L'); pdf.cell(35, 6, f" {js_doble}", 1, 0, 'L'); pdf.cell(35, 6, f" {subs_doble}", 1, 1, 'L')
     if js_triple > 0 or subs_triple > 0:
-        pdf.cell(45, 6, " Triple (12h)", 1, 0, 'L'); pdf.cell(35, 6, f" {js_triple}", 1, 0, 'L'); pdf.cell(35, 6, f" {subs_triple}", 1, 1, 'L')
+        pdf.cell(65, 6, " Triple (12h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_triple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_triple}", 1, 1, 'L')
+    if js_doble > 0 or subs_doble > 0:
+        pdf.cell(65, 6, " Doble (8h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_doble}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_doble}", 1, 1, 'L')
+    if js_simple > 0 or subs_simple > 0:
+        pdf.cell(65, 6, " Simple (4h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_simple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_simple}", 1, 1, 'L')
 
-    pdf.ln(2)
     fila_tabla("Módulos (Max)", str(row.get('Módulos', 1)), "Subtotal Adicionales", f"${desglose['adicionales']:,.2f}")
-    fila_completa(
-        "Combustible Móvil (1L/5km)",
-        f"${desglose['combustible']:,.2f}  |  Móviles: {cant_mov}  |  Km: {km_mov:.1f}  |  Litros: {litros_comb:.2f} L",
-    )
-    fila_completa("MONTO TOTAL", f"${desglose['total']:,.2f}")
 
-    seccion_titulo("3. DATOS DE FACTURACIÓN Y PAGO")
+    seccion_titulo("3. RECURSOS LOGÍSTICOS (UNIDAD MÓVIL Y COMBUSTIBLE)")
+    fila_tabla("Móviles Asignados", f"{cant_mov}", "Recorrido (ida y vuelta)", f"{km_mov:.1f} km")
+    fila_tabla("Consumo (1L / 5km)", f"{litros_comb:.2f} L Infinia Diesel", "Subtotal Combustible", f"${desglose['combustible']:,.2f}")
+    
+    pdf.ln(2)
+    pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(232, 245, 233)
+    pdf.cell(65, 7, " MONTO TOTAL UNIFICADO", 1, 0, 'L', True)
+    pdf.cell(125, 7, f" ${desglose['total']:,.2f}", 1, 1, 'L', True)
+
+    seccion_titulo("4. DATOS DE FACTURACIÓN Y PAGO")
     fila_completa("Pagado por", str(row.get('Pagador', '')))
     fila_completa("CUIL / CUIT Facturación", str(row.get('CUIL Pagador', '')))
 
-    seccion_titulo("4. DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)")
-    col_hab = next((c for c in row.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
-    col_comp = next((c for c in row.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
-    col_cont = next((c for c in row.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
-    
-    url_hab = str(row.get(col_hab, "")); url_comp = str(row.get(col_comp, "")); url_cont = str(row.get(col_cont, ""))
+    seccion_titulo("5. DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)")
 
     def link_pdf(etiqueta, url):
         pdf.set_fill_color(245, 247, 250); pdf.set_font("helvetica", "B", 9)
