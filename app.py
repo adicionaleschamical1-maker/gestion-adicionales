@@ -21,7 +21,7 @@ import time
 # --- CONFIGURACIÓN DE PÁGINA ---
 str_lit.set_page_config(page_title="UR V - Adicionales", layout="wide", page_icon="👮")
 
-# --- CONSTANTES DE COLUMNAS (A -> AA) ---
+# --- CONSTANTES DE COLUMNAS (A -> AG) ---
 COL_ID_SERV = "ID Servicio"
 COL_REGIONAL = "Regional"
 COL_DEP = "Dependencia"
@@ -598,7 +598,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     pdf = FPDF(); pdf.add_page(); pdf.set_auto_page_break(auto=True, margin=15)
     _cabecera_pdf(pdf, "INFORME DE SERVICIO ADICIONAL", f"ID de Solicitud: {row.get(COL_ID_SERV, '')}", str(row.get(COL_REGIONAL, '')))
     
-    def fila_tabla(lbl1, val1, lbl2, val2, w1=35, w2=60, w3=35, w4=60):
+    def fila_tabla(lbl1, val1, lbl2, val2, w1=40, w2=55, w3=45, w4=50):
         pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(245, 247, 250)
         pdf.cell(w1, 6, f" {lbl1}", 1, 0, 'L', True)
         pdf.set_font("helvetica", "", 9); pdf.cell(w2, 6, f" {val1}", 1, 0, 'L')
@@ -667,6 +667,11 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     fila_completa("CUIL / CUIT Facturación", str(row.get('CUIL Pagador', '')))
 
     seccion_titulo("5. DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)")
+    col_hab = next((c for c in row.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
+    col_comp = next((c for c in row.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
+    col_cont = next((c for c in row.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
+    
+    url_hab = str(row.get(col_hab, "")); url_comp = str(row.get(col_comp, "")); url_cont = str(row.get(col_cont, ""))
 
     def link_pdf(etiqueta, url):
         pdf.set_fill_color(245, 247, 250); pdf.set_font("helvetica", "B", 9)
@@ -908,14 +913,14 @@ def generar_pdf_consolidado(
         fila_d("Organizador", row.get(COL_ORGANIZADOR, ""))
         fila_d("Pagador / CUIL", f"{row.get('Pagador', '')}  ({row.get('CUIL Pagador', '')})")
         fila_d(
-            "Efectivos / Adic.",
+            "Recursos Humanos",
             f"Jefes: {row.get('Cant Jefes', 0)} | Subalt.: {row.get('Cant Subalternos', 0)}  |  Subtotal Adic.: ${desglose_row['adicionales']:,.2f}",
         )
         fila_d(
-            "Combustible Movil",
-            f"Moviles: {cant_mov_row} | Km: {km_mov_row:.1f} | Litros: {litros_row:.2f} L  |  Subtotal Comb.: ${desglose_row['combustible']:,.2f}",
+            "Recursos Logisticos",
+            f"Moviles: {cant_mov_row} | Km (ida y vuelta): {km_mov_row:.1f} | Litros: {litros_row:.2f} L  |  Subtotal Comb.: ${desglose_row['combustible']:,.2f}",
         )
-        fila_d("MONTO TOTAL", f"${desglose_row['total']:,.2f}")
+        fila_d("MONTO TOTAL UNIFICADO", f"${desglose_row['total']:,.2f}")
         fila_d("Estado Central", row.get(col_est_cent, ""))
 
         url_comp = str(row.get(col_comp, "")).strip()
@@ -1519,7 +1524,7 @@ def vista_colaborador():
                             if not str(dep_a_cargar).strip(): str_lit.error("Debe indicar la Dependencia.")
                             elif total_jefes == 0 and total_subalternos == 0: str_lit.error("Asigne al menos un efectivo.")
                             elif res_combustible["cant_moviles"] > 0 and (res_combustible["km_recorridos"] <= 0 or res_combustible["precio_litro"] <= 0):
-                                str_lit.error("Complete la distancia en km y el valor por litro de Infinia Diesel para los móviles asignados.")
+                                str_lit.error("Complete la distancia total (ida y vuelta) en km y el valor por litro de Infinia Diesel para los móviles asignados.")
                             elif not file_comp: str_lit.error("Debe subir el Comprobante de Pago.")
                             elif not validar_cuil(cuil_pagado_por): str_lit.error("El CUIL / CUIT es inválido.")
                             else:
