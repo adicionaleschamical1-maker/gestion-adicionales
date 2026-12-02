@@ -281,6 +281,92 @@ def calcular_monto_y_modulos(hora_inicio: datetime.time, hora_fin: datetime.time
 def calcular_monto_total(jefes_por_mod: list, subs_por_mod: list) -> float:
     return sum(((j * PRECIO_JEFE) + (s * PRECIO_SUB)) * i for i, (j, s) in enumerate(zip(jefes_por_mod, subs_por_mod), start=1))
 
+def _parsear_monto(valor, por_defecto: float = 0.0) -> float:
+    if valor is None or valor == "":
+        return por_defecto
+    try:
+        if isinstance(valor, (int, float)):
+            return float(valor)
+        limpio = str(valor).replace("$", "").replace(".", "").replace(",", ".").strip()
+        return float(limpio) if limpio else por_defecto
+    except Exception:
+        return por_defecto
+
+def calcular_monto_combustible(cant_moviles: int, km_recorridos: float, precio_litro: float) -> dict:
+    moviles = max(0, int(cant_moviles or 0))
+    km = max(0.0, float(km_recorridos or 0.0))
+    precio = max(0.0, float(precio_litro or 0.0))
+
+    litros_totales = moviles * (km / 5.0)
+    monto_combustible = litros_totales * precio
+
+    return {
+        "cant_moviles": moviles,
+        "km_recorridos": km,
+        "precio_litro": precio,
+        "litros_totales": litros_totales,
+        "monto_combustible": monto_combustible,
+    }
+
+def _obtener_desglose_economico(fila: pd.Series) -> dict:
+    monto_total_hoja = _parsear_monto(fila.get("Monto Total", 0), 0.0)
+    monto_comb = _parsear_monto(fila.get("Monto Combustible", 0), 0.0)
+    if "Monto Adicionales" in fila and str(fila.get("Monto Adicionales", "")).strip() != "":
+        monto_adic = _parsear_monto(fila.get("Monto Adicionales"), 0.0)
+    else:
+        monto_adic = max(0.0, monto_total_hoja - monto_comb)
+    total_unificado = monto_adic + monto_comb
+    return {
+        "adicionales": monto_adic,
+        "combustible": monto_comb,
+        "total": total_unificado,
+    }
+
+def _render_asignacion_recursos(counter: int) -> dict:
+    str_lit.markdown("---")
+    str_lit.markdown("### 🚓 Asignación de Recursos")
+    str_lit.caption("Combustible de unidad móvil: 1 litro de Infinia Diesel cada 5 km recorridos.")
+
+    cant_moviles = str_lit.number_input(
+        "1. Cantidad de móviles",
+        min_value=0,
+        step=1,
+        value=0,
+        key=f"mov_cant_{counter}",
+    )
+    km_recorridos = str_lit.number_input(
+        "2. Distancia en kilómetros",
+        min_value=0.0,
+        step=1.0,
+        value=0.0,
+        format="%.1f",
+        key=f"mov_km_{counter}",
+    )
+    precio_litro = str_lit.number_input(
+        "3. Valor del combustible ($ / litro Infinia Diesel)",
+        min_value=0.0,
+        step=10.0,
+        value=0.0,
+        format="%.2f",
+        key=f"mov_precio_{counter}",
+    )
+
+    calc = calcular_monto_combustible(cant_moviles, km_recorridos, precio_litro)
+
+    str_lit.markdown(
+        f"""
+        <div class="monto-box" style="margin-top: 10px; margin-bottom: 10px;">
+            <div style="font-size: 0.8rem; color: #555; font-weight: bold;">COMBUSTIBLE UNIDAD MÓVIL</div>
+            <div style="font-size: 1.15rem; font-weight: 800; color: #002060;">${calc["monto_combustible"]:,.2f}</div>
+            <div style="font-size: 0.75rem; color: #666; margin-top: 2px;">
+                Móviles: {calc["cant_moviles"]} | Distancia: {calc["km_recorridos"]:.1f} km | Litros: {calc["litros_totales"]:.2f} L
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    return calc
+
 def obtener_saludo(nombre_completo: str) -> str:
     hora_actual = datetime.datetime.now().hour
     nombre_str = str(nombre_completo).strip() if nombre_completo else "Efectivo"
@@ -463,12 +549,10 @@ def generar_pdf_suspension(row: pd.Series, motivo: str) -> str:
     fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
     fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
     
-    monto_val = row.get('Monto Total', 0)
-    try:
-        monto_str = f"${float(monto_val):,.2f}" if monto_val else "$0.00"
-    except Exception:
-        monto_str = str(monto_val)
-    fila_completa("Monto Total", monto_str)
+    desglose = _obtener_desglose_economico(row)
+    fila_completa("Subtotal Adicionales", f"${desglose['adicionales']:,.2f}")
+    fila_completa("Combustible Móvil", f"${desglose['combustible']:,.2f}")
+    fila_completa("Monto Total", f"${desglose['total']:,.2f}")
 
     pdf.ln(15); pdf.set_font("helvetica", "", 10)
     pdf.cell(0, 10, "_________________________________________________", ln=True, align="center")
@@ -540,16 +624,10 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
 
     seccion_titulo("2. RECURSOS Y MÓDULOS ASIGNADOS")
-    monto_val = row.get('Monto Total', 0)
-    try:
-        if isinstance(monto_val, str):
-            monto_limpio = monto_val.replace("$", "").replace(".", "").replace(",", ".").strip()
-            monto_val = float(monto_limpio)
-        else:
-            monto_val = float(monto_val)
-        monto_str = f"${monto_val:,.2f}"
-    except Exception:
-        monto_str = str(monto_val) if monto_val else "$0.00"
+    desglose = _obtener_desglose_economico(row)
+    cant_mov = int(_parsear_monto(row.get('Cant Moviles', 0), 0))
+    km_mov = _parsear_monto(row.get('Km Movil', 0), 0.0)
+    litros_comb = _parsear_monto(row.get('Litros Combustible', 0), 0.0)
     
     js_simple = int(float(row.get('Jefes Simples', 0) or 0))
     subs_simple = int(float(row.get('Subalternos Simples', 0) or 0))
@@ -571,7 +649,13 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     if js_triple > 0 or subs_triple > 0:
         pdf.cell(45, 6, " Triple (12h)", 1, 0, 'L'); pdf.cell(35, 6, f" {js_triple}", 1, 0, 'L'); pdf.cell(35, 6, f" {subs_triple}", 1, 1, 'L')
 
-    pdf.ln(2); fila_tabla("Módulos (Max)", str(row.get('Módulos', 1)), "Monto Total", monto_str)
+    pdf.ln(2)
+    fila_tabla("Módulos (Max)", str(row.get('Módulos', 1)), "Subtotal Adicionales", f"${desglose['adicionales']:,.2f}")
+    fila_completa(
+        "Combustible Móvil (1L/5km)",
+        f"${desglose['combustible']:,.2f}  |  Móviles: {cant_mov}  |  Km: {km_mov:.1f}  |  Litros: {litros_comb:.2f} L",
+    )
+    fila_completa("MONTO TOTAL", f"${desglose['total']:,.2f}")
 
     seccion_titulo("3. DATOS DE FACTURACIÓN Y PAGO")
     fila_completa("Pagado por", str(row.get('Pagador', '')))
@@ -748,15 +832,8 @@ def generar_pdf_consolidado(
         n_asist = int(conteo_asist.get(str(r.get(COL_ID_SERV, "")).strip(), 0))
         asist_txt = f"{n_asist} ef." if n_asist > 0 else "Pend."
 
-        try:
-            m_raw = r.get("Monto Total", 0)
-            if isinstance(m_raw, str):
-                m_val = float(m_raw.replace("$", "").replace(".", "").replace(",", ".").strip() or 0)
-            else:
-                m_val = float(m_raw or 0)
-            monto_txt = f"${m_val:,.0f}"
-        except Exception:
-            monto_txt = str(r.get("Monto Total", ""))
+        desglose_r = _obtener_desglose_economico(r)
+        monto_txt = f"${desglose_r['total']:,.0f}"
 
         vals_fila = ["[  ]", id_s, fec_s, dep_s, ev_txt, monto_txt, asist_txt]
         alto_fila = max(
@@ -820,12 +897,25 @@ def generar_pdf_consolidado(
 
             pdf.set_xy(10, y_ini + alto_fila)
 
+        desglose_row = _obtener_desglose_economico(row)
+        cant_mov_row = int(_parsear_monto(row.get("Cant Moviles", 0), 0))
+        km_mov_row = _parsear_monto(row.get("Km Movil", 0), 0.0)
+        litros_row = _parsear_monto(row.get("Litros Combustible", 0), 0.0)
+
         fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
         fila_d("Fecha / Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')}")
         fila_d("Evento / Ubicacion", f"{row.get(COL_TIPO_EV, '')}  |  {row.get(COL_UBI, '')}")
         fila_d("Organizador", row.get(COL_ORGANIZADOR, ""))
         fila_d("Pagador / CUIL", f"{row.get('Pagador', '')}  ({row.get('CUIL Pagador', '')})")
-        fila_d("Efectivos / Monto", f"Jefes: {row.get('Cant Jefes', 0)} | Subalt.: {row.get('Cant Subalternos', 0)}  |  Monto: {row.get('Monto Total', '')}")
+        fila_d(
+            "Efectivos / Adic.",
+            f"Jefes: {row.get('Cant Jefes', 0)} | Subalt.: {row.get('Cant Subalternos', 0)}  |  Subtotal Adic.: ${desglose_row['adicionales']:,.2f}",
+        )
+        fila_d(
+            "Combustible Movil",
+            f"Moviles: {cant_mov_row} | Km: {km_mov_row:.1f} | Litros: {litros_row:.2f} L  |  Subtotal Comb.: ${desglose_row['combustible']:,.2f}",
+        )
+        fila_d("MONTO TOTAL", f"${desglose_row['total']:,.2f}")
         fila_d("Estado Central", row.get(col_est_cent, ""))
 
         url_comp = str(row.get(col_comp, "")).strip()
@@ -1142,14 +1232,15 @@ def _bloque_consolidado_ui(
                         bytes_pdf = f.read()
                     os.unlink(ruta_pdf)
 
-                nombre_cons = f"Consolidado_Servicios_{datetime.date.today().strftime('%Y%m%d')}.pdf"
-                str_lit.download_button(
-                    label=f"📥 Descargar {nombre_cons}",
-                    data=bytes_pdf,
-                    file_name=nombre_cons,
-                    mime="application/pdf",
-                    key=f"dl_{prefijo_key}",
-                )
+                    nombre_cons = f"Consolidado_Servicios_{datetime.date.today().strftime('%Y%m%d')}.pdf"
+                    str_lit.download_button(
+                        label=f"📥 Descargar {nombre_cons}",
+                        data=bytes_pdf,
+                        file_name=nombre_cons,
+                        mime="application/pdf",
+                        key=f"dl_{prefijo_key}",
+                    )
+
 def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
     html = "<html><head><meta charset='utf-8'>"
     html += "<style>"
@@ -1371,11 +1462,15 @@ def vista_colaborador():
                             monto_d2 = calcular_monto_total(jefes_d2, subs_d2)
                             total_jefes = sum(jefes_d1) + sum(jefes_d2)
                             total_subalternos = sum(subs_d1) + sum(subs_d2)
-                            monto_total = monto_d1 + monto_d2
+                            monto_adicionales = monto_d1 + monto_d2
                             
                             js_simple = jefes_d1[0] + jefes_d2[0]; subs_simple = subs_d1[0] + subs_d2[0]
                             js_doble = jefes_d1[1] + jefes_d2[1]; subs_doble = subs_d1[1] + subs_d2[1]
                             js_triple = jefes_d1[2] + jefes_d2[2]; subs_triple = subs_d1[2] + subs_d2[2]
+
+                            res_combustible = _render_asignacion_recursos(counter)
+                            monto_combustible = res_combustible["monto_combustible"]
+                            monto_total = monto_adicionales + monto_combustible
 
                             html_monto = f"""
                                 <div class="monto-box">
@@ -1384,23 +1479,31 @@ def vista_colaborador():
                                         <div><div style="font-size: 0.7rem; color: #666;">Día 1</div><div style="font-size: 1rem; font-weight: bold; color: #2E7D32;">${monto_d1:,.2f}</div></div>
                                         <div><div style="font-size: 0.7rem; color: #666;">Día 2</div><div style="font-size: 1rem; font-weight: bold; color: #2E7D32;">${monto_d2:,.2f}</div></div>
                                     </div>
-                                    <div style="font-size: 1.2rem; font-weight: 800; color: #1B5E20;">TOTAL: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos}</div>
+                                    <div style="font-size: 0.85rem; color: #1B5E20; font-weight: 700;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 700;">Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
+                                    <div style="font-size: 1.25rem; font-weight: 800; color: #1B5E20; margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
+                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {res_combustible['cant_moviles']}</div>
                                 </div>
                             """
                         else:
                             jefes_d1, subs_d1 = _render_modulos(max_modulos, counter, dia_num=1)
                             total_jefes = sum(jefes_d1); total_subalternos = sum(subs_d1)
-                            monto_total = calcular_monto_total(jefes_d1, subs_d1)
+                            monto_adicionales = calcular_monto_total(jefes_d1, subs_d1)
                             js_simple, subs_simple = jefes_d1[0], subs_d1[0]
                             js_doble, subs_doble = jefes_d1[1], subs_d1[1]
                             js_triple, subs_triple = jefes_d1[2], subs_d1[2]
+
+                            res_combustible = _render_asignacion_recursos(counter)
+                            monto_combustible = res_combustible["monto_combustible"]
+                            monto_total = monto_adicionales + monto_combustible
                             
                             html_monto = f"""
                                 <div class="monto-box">
                                     <div style="font-size: 0.8rem; color: #555; font-weight: bold;">TOTAL ESTIMADO</div>
-                                    <div class="monto-total">${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos}</div>
+                                    <div style="font-size: 0.85rem; color: #1B5E20; font-weight: 700; margin-top: 4px;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 700;">Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
+                                    <div class="monto-total" style="margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
+                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {res_combustible['cant_moviles']}</div>
                                 </div>
                             """
                         
@@ -1415,6 +1518,8 @@ def vista_colaborador():
                         if submitted:
                             if not str(dep_a_cargar).strip(): str_lit.error("Debe indicar la Dependencia.")
                             elif total_jefes == 0 and total_subalternos == 0: str_lit.error("Asigne al menos un efectivo.")
+                            elif res_combustible["cant_moviles"] > 0 and (res_combustible["km_recorridos"] <= 0 or res_combustible["precio_litro"] <= 0):
+                                str_lit.error("Complete la distancia en km y el valor por litro de Infinia Diesel para los móviles asignados.")
                             elif not file_comp: str_lit.error("Debe subir el Comprobante de Pago.")
                             elif not validar_cuil(cuil_pagado_por): str_lit.error("El CUIL / CUIT es inválido.")
                             else:
@@ -1444,7 +1549,13 @@ def vista_colaborador():
                                         "cant_jefes": int(total_jefes),
                                         "cant_subalternos": int(total_subalternos),
                                         "modulos": int(max_modulos),
-                                        "monto_total": float(monto_total),
+                                        "cant_moviles": int(res_combustible["cant_moviles"]),
+                                        "km_movil": float(res_combustible["km_recorridos"]),
+                                        "precio_litro_combustible": float(res_combustible["precio_litro"]),
+                                        "litros_combustible": float(round(res_combustible["litros_totales"], 2)),
+                                        "monto_adicionales": float(monto_adicionales),
+                                        "monto_combustible": float(round(monto_combustible, 2)),
+                                        "monto_total": float(round(monto_total, 2)),
                                         "jefes_simples": int(js_simple),
                                         "subalternos_simples": int(subs_simple),
                                         "jefes_dobles": int(js_doble),
@@ -1616,13 +1727,12 @@ def vista_observador():
         data_vista = data_vista[data_vista[COL_REGIONAL].astype(str).str.strip() == regional_sel]
 
     total_servicios = len(data_vista) if not data_vista.empty else 0
-    total_monto = 0
+    total_monto = 0.0
     pendientes_asist = 0
     
     if not data_vista.empty:
         for _, r in data_vista.iterrows():
-            try: total_monto += float(r.get('Monto Total', 0))
-            except: pass
+            total_monto += _obtener_desglose_economico(r)["total"]
         if not df_asist.empty and COL_ID_SERV in df_asist.columns:
             ids_asist_cargados = set(df_asist[COL_ID_SERV].astype(str).unique())
             ids_serv_vista = set(data_vista[COL_ID_SERV].astype(str).unique())
@@ -1797,13 +1907,12 @@ def vista_admin():
             data = pd.DataFrame()
 
     total_servicios = len(data) if not data.empty else 0
-    total_monto = 0
+    total_monto = 0.0
     pendientes_asist = 0
     
     if not data.empty:
         for _, r in data.iterrows():
-            try: total_monto += float(r.get('Monto Total', 0))
-            except: pass
+            total_monto += _obtener_desglose_economico(r)["total"]
         if not df_asist.empty and COL_ID_SERV in df_asist.columns:
             ids_asist_cargados = set(df_asist[COL_ID_SERV].astype(str).unique())
             ids_serv_vista = set(data[COL_ID_SERV].astype(str).unique())
@@ -1924,7 +2033,7 @@ def vista_admin():
                                 
                                 nombre_archivo = f"Contratacion_Servicio_Adicional_{nombre_ev}_{fecha_formateada}.pdf".replace(" ", "_")
                                 str_lit.download_button(label=f"📥 Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
-                    
+
                     if puede_modificar:
                         with c_estado:
                             if str_lit.button("✅ Marcar como Enviado a Observador"):
