@@ -18,7 +18,7 @@ from io import BytesIO
 from PIL import Image
 
 # --- CONFIGURACIÓN DE PÁGINA ---
-str_lit.set_page_config(page_title="UR V - Servicios Adicionales", layout="wide", page_icon="🛡️")
+str_lit.set_page_config(page_title="UR V - Adicionales", layout="wide", page_icon="👮")
 
 # --- CONSTANTES DE COLUMNAS (A -> AG) ---
 COL_ID_SERV = "ID Servicio"
@@ -44,158 +44,83 @@ REGIONALES_VALIDAS = [
 
 DNI_SUPER_ADMIN = "30588807"
 
-# --- ESTILOS VISUALES (INSTITUCIONAL, SOBRIO Y REALISTA) ---
+# --- ESTILOS VISUALES (WEB APP MODERNA Y COMPACTA PARA MÓVIL) ---
 str_lit.markdown("""
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     
     html, body, [class*="css"] {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        font-family: 'Inter', sans-serif;
         font-size: 14px;
-        color: #1E293B;
     }
-    .stApp { background-color: #F1F5F9; }
+    .stApp { background-color: #F4F6F9; }
     
     .header-container {
-        background: linear-gradient(180deg, #0B2545 0%, #13315C 100%);
-        color: #FFFFFF;
-        padding: 1.15rem 1.25rem;
-        border-radius: 8px;
-        margin-bottom: 1.25rem;
-        box-shadow: 0 2px 6px rgba(11, 37, 69, 0.14);
-        border-bottom: 3px solid #7F1D1D;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 14px;
+        background: linear-gradient(135deg, #002060, #002a80); color: white;
+        padding: 1.1rem 1rem; border-radius: 12px; text-align: center;
+        margin-bottom: 1.2rem; box-shadow: 0 4px 15px rgba(0,32,96,0.2);
+        border-bottom: 4px solid #8B1E1E;
     }
-    .header-text { text-align: left; }
-    .header-inst {
-        font-size: 0.95rem;
-        font-weight: 700;
-        letter-spacing: 0.6px;
-        text-transform: uppercase;
-    }
-    .header-sub {
-        font-size: 0.8rem;
-        font-weight: 500;
-        color: #E2E8F0;
-        margin-top: 2px;
-    }
-    .badge-inst {
-        background: rgba(255, 255, 255, 0.12);
-        border: 1px solid rgba(255, 255, 255, 0.24);
-        display: inline-block;
-        padding: 2px 10px;
-        border-radius: 4px;
-        font-size: 0.68rem;
-        font-weight: 600;
-        color: #F8FAFC;
-        letter-spacing: 0.8px;
-        margin-top: 5px;
-        text-transform: uppercase;
+    .badge-chamical {
+        background: #8B1E1E; display: inline-block; padding: 4px 15px;
+        border-radius: 20px; font-size: 0.75rem; font-weight: 800; color: white;
+        letter-spacing: 1px;
     }
     
-    h1, h2, h3, h4 { color: #0B2545 !important; font-weight: 600 !important; letter-spacing: -0.2px; }
+    h1, h2, h3 { color: #002060 !important; font-weight: 700 !important; }
 
     .kpi-card {
-        background: #FFFFFF;
-        border: 1px solid #E2E8F0;
-        border-left: 4px solid #0B2545;
-        border-radius: 6px;
-        padding: 12px 14px;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        height: 88px;
-        margin-bottom: 6px;
+        background: #FFFFFF; border-radius: 8px; padding: 10px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.04); border-left: 3px solid #002060;
+        text-align: center; display: flex; flex-direction: column; justify-content: center;
+        height: 95px; margin-bottom: 6px;
     }
-    .kpi-title {
-        font-size: 0.68rem;
-        color: #64748B;
-        font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-    }
-    .kpi-value {
-        font-size: 1.35rem;
-        font-weight: 700;
-        color: #0F172A;
-        margin-top: 4px;
-        font-variant-numeric: tabular-nums;
-    }
-    .kpi-alert { border-left-color: #991B1B; }
-    .kpi-alert .kpi-value { color: #991B1B; }
+    .kpi-title { font-size: 0.65rem; color: #666; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .kpi-value { font-size: 1.35rem; font-weight: 800; color: #002060; margin-top: 2px; }
+    
+    .kpi-alert { border-left-color: #C62828; }
+    .kpi-alert .kpi-value { color: #C62828; }
 
-    /* Barra de navegación limpia */
+    /* Navegación compacta móvil */
     div[role="radiogroup"] {
         background: #FFFFFF;
-        padding: 6px 12px;
-        border-radius: 6px;
-        border: 1px solid #CBD5E1;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-        margin-bottom: 12px;
+        padding: 6px 10px;
+        border-radius: 10px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+        border: 1px solid #E5E7EB;
+        margin-bottom: 10px;
     }
     
-    input, textarea, select { border-radius: 5px !important; border: 1px solid #CBD5E1 !important; }
+    input, textarea, select { border-radius: 6px !important; border: 1px solid #D1D5DB !important; }
     .stButton > button, div.stFormSubmitButton > button {
-        border-radius: 5px !important;
-        font-weight: 600 !important;
-        font-size: 0.85rem !important;
-        background-color: #0B2545 !important;
-        color: #FFFFFF !important;
-        border: 1px solid #0B2545 !important;
-        padding: 6px 14px !important;
-        box-shadow: none !important;
-        transition: background-color 0.15s ease !important;
+        border-radius: 6px !important; font-weight: 600 !important;
+        background-color: #002060 !important; color: white !important;
+        border: none !important; padding: 6px 15px !important;
+        box-shadow: 0 2px 4px rgba(0,32,96,0.1) !important;
+        transition: all 0.2s !important;
     }
-    .stButton > button:hover, div.stFormSubmitButton > button:hover {
-        background-color: #13315C !important;
-        border-color: #13315C !important;
-    }
+    .stButton > button:hover { background-color: #002a80 !important; }
 
     .monto-box {
-        background: #FFFFFF;
-        border: 1px solid #CBD5E1;
-        border-left: 4px solid #166534;
-        padding: 12px 14px;
-        border-radius: 6px;
-        margin-top: 10px;
-        text-align: center;
-        font-variant-numeric: tabular-nums;
+        background: #E8F5E9; border-left: 4px solid #2E7D32; padding: 10px;
+        border-radius: 6px; margin-top: 10px; text-align: center;
     }
-    .monto-total { font-size: 1.25rem; font-weight: 700; color: #14532D; }
-    
+    .monto-total { font-size: 1.3rem; font-weight: 800; color: #1B5E20; }
     .preview-box {
-        background: #F8FAFC;
-        border: 1px solid #CBD5E1;
-        border-left: 4px solid #0B2545;
-        padding: 12px 14px;
-        border-radius: 6px;
-        margin: 12px 0;
-        font-size: 0.86rem;
-        line-height: 1.55;
-        color: #1E293B;
+        background: #FFFBEB; border: 1px solid #F59E0B; border-left: 4px solid #D97706;
+        padding: 12px; border-radius: 8px; margin: 12px 0; font-size: 0.88rem;
     }
     
     div[data-testid="stNotification"] {
-        padding: 10px 12px;
-        border-radius: 5px;
-        font-size: 0.85rem;
+        padding: 10px; border-radius: 6px; font-size: 0.85rem;
     }
     </style>
     
     <div class="header-container">
-        <svg width="38" height="42" viewBox="0 0 24 26" fill="none" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;">
-            <path d="M12 1.5L3 5.2V12.4C3 18.1 6.84 23.38 12 24.7C17.16 23.38 21 18.1 21 12.4V5.2L12 1.5Z" fill="#13315C" stroke="#D4AF37" stroke-width="1.6"/>
-            <path d="M12 6.5L13.45 9.85L17.1 10.2L14.35 12.6L15.15 16.15L12 14.3L8.85 16.15L9.65 12.6L6.9 10.2L10.55 9.85L12 6.5Z" fill="#D4AF37"/>
-        </svg>
-        <div class="header-text">
-            <div class="header-inst">Policía de la Provincia de La Rioja</div>
-            <div class="header-sub">Sistema Provincial de Servicios Adicionales</div>
-            <div class="badge-inst">Gestión Operativa</div>
-        </div>
+        <div style="font-size: 1.9rem; margin-bottom: 2px;">👮‍♂️</div>
+        <div style="font-size: 1rem; font-weight: 800; letter-spacing: 1px;">POLICÍA DE LA PROVINCIA DE LA RIOJA</div>
+        <div style="font-size: 0.85rem; font-weight: 700; color: #ffd700;">SISTEMA PROVINCIAL DE SERVICIOS ADICIONALES</div>
+        <div class="badge-chamical">GESTIÓN OPERATIVA</div>
     </div>
 """, unsafe_allow_html=True)
 
@@ -413,7 +338,7 @@ def guardar_predio_frecuente(regional: str, dependencia: str, predio: str, km_id
     except Exception as e:
         logger.error(f"Error guardando predio frecuente: {e}")
 
-# --- PERSISTENCIA DE SESIÓN EN NAVEGADOR ---
+# --- PERSISTENCIA DE SESIÓN EN NAVEGADOR (QUERY PARAMS TOKEN) ---
 def _generar_token_sesion(dni: str) -> str:
     base = f"{str(dni).strip()}::{URL_APPS_SCRIPT}::URV_2026"
     return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
@@ -460,7 +385,7 @@ def cerrar_sesion_completa():
     str_lit.rerun()
 
 def boton_refrescar():
-    if str_lit.sidebar.button("Actualizar datos"):
+    if str_lit.sidebar.button("🔄 Refrescar datos"):
         str_lit.cache_data.clear(); str_lit.rerun()
 
 # --- ESTADO DE SESIÓN ---
@@ -477,7 +402,7 @@ _defaults = {
 for k, v in _defaults.items(): str_lit.session_state.setdefault(k, v)
 _intentar_restaurar_sesion()
 
-# --- COMPRESIÓN AUTOMÁTICA DE ARCHIVOS / FOTOS ---
+# --- COMPRESIÓN AUTOMÁTICA DE ARCHIVOS / FOTOS ANTES DE SUBIR ---
 def preparar_archivo_base64(uploaded_file, max_lado: int = 1400, calidad_jpeg: int = 80) -> str:
     raw_bytes = uploaded_file.getvalue()
     mime = str(getattr(uploaded_file, "type", "") or "").lower()
@@ -586,7 +511,7 @@ def _render_asignacion_recursos(counter: int, km_sugerido: float = 0.0, precio_c
     p_comb_def = float(tarifas["precio_combustible"] if precio_combustible_default is None else precio_combustible_default)
 
     str_lit.markdown("---")
-    str_lit.markdown("### Asignación de Recursos Logísticos")
+    str_lit.markdown("### 🚓 Asignación de Recursos Logísticos")
     str_lit.caption("Combustible de unidad móvil: 1 litro de Infinia Diesel cada 5 km recorridos (contemplar recorrido total ida y vuelta).")
 
     key_km = f"mov_km_{counter}"
@@ -624,11 +549,11 @@ def _render_asignacion_recursos(counter: int, km_sugerido: float = 0.0, precio_c
 
     str_lit.markdown(
         f"""
-        <div class="monto-box" style="margin-top: 10px; margin-bottom: 10px; border-left-color: #0B2545;">
-            <div style="font-size: 0.72rem; color: #64748B; font-weight: 600; letter-spacing: 0.4px;">COMBUSTIBLE UNIDAD MÓVIL</div>
-            <div style="font-size: 1.15rem; font-weight: 700; color: #0B2545; margin-top: 2px;">${calc["monto_combustible"]:,.2f}</div>
-            <div style="font-size: 0.75rem; color: #475569; margin-top: 2px;">
-                Móviles: {calc["cant_moviles"]} · Recorrido (ida y vuelta): {calc["km_recorridos"]:.1f} km · Litros: {calc["litros_totales"]:.2f} L
+        <div class="monto-box" style="margin-top: 10px; margin-bottom: 10px;">
+            <div style="font-size: 0.8rem; color: #555; font-weight: bold;">COMBUSTIBLE UNIDAD MÓVIL</div>
+            <div style="font-size: 1.15rem; font-weight: 800; color: #002060;">${calc["monto_combustible"]:,.2f}</div>
+            <div style="font-size: 0.75rem; color: #666; margin-top: 2px;">
+                Móviles: {calc["cant_moviles"]} | Recorrido (ida y vuelta): {calc["km_recorridos"]:.1f} km | Litros: {calc["litros_totales"]:.2f} L
             </div>
         </div>
         """,
@@ -660,9 +585,9 @@ def existe_servicio_duplicado(df_existente: pd.DataFrame, dependencia: str, fech
 def obtener_saludo(nombre_completo: str) -> str:
     hora_actual = datetime.datetime.now().hour
     nombre_str = str(nombre_completo).strip() if nombre_completo else "Efectivo"
-    if 6 <= hora_actual < 13: return f"Buen día, {nombre_str}"
-    elif 13 <= hora_actual < 20: return f"Buenas tardes, {nombre_str}"
-    else: return f"Buenas noches, {nombre_str}"
+    if 6 <= hora_actual < 13: return f"🌅 ¡Buen día, {nombre_str}!"
+    elif 13 <= hora_actual < 20: return f"☀️ ¡Buenas tardes, {nombre_str}!"
+    else: return f"🌙 ¡Buenas noches, {nombre_str}!"
 
 def _post_apps_script(payload: dict) -> dict:
     try:
@@ -769,8 +694,8 @@ def _validar_credenciales(dni, clave):
     except Exception as e: return False, f"Error de conexión: {e}"
 
 def pantalla_cambio_clave():
-    str_lit.subheader("Definir Nueva Contraseña Personal")
-    str_lit.warning("Primer ingreso detectado. Debés cambiar tu contraseña temporal.")
+    str_lit.title("🔑 Definir Nueva Contraseña Personal")
+    str_lit.warning("⚠️ Primer ingreso detectado. Debés cambiar tu contraseña temporal.")
     nueva = str_lit.text_input("Nueva Contraseña", type="password")
     confirm = str_lit.text_input("Confirmar Nueva Contraseña", type="password")
     if str_lit.button("Guardar Nueva Contraseña"):
@@ -780,7 +705,7 @@ def pantalla_cambio_clave():
             cell = hoja.find(str(str_lit.session_state.dni_temp))
             hoja.update_cell(cell.row, 7, nueva)
             hoja.update_cell(cell.row, 6, "")
-            str_lit.success("Contraseña actualizada.")
+            str_lit.success("¡Contraseña actualizada!")
             str_lit.session_state.cambio_clave_requerido = False
             str_lit.session_state.dni_temp = None
             str_lit.cache_data.clear()
@@ -788,11 +713,11 @@ def pantalla_cambio_clave():
         except Exception as e: str_lit.error(f"Error al actualizar: {e}")
 
 def login():
-    str_lit.markdown("### Acceso al Sistema de Adicionales")
+    str_lit.markdown("### 🔐 Acceso al Sistema de Adicionales")
     with str_lit.form("form_login"):
         dni = str_lit.text_input("DNI / Usuario")
         clave = str_lit.text_input("Contraseña", type="password")
-        submitted = str_lit.form_submit_button("Ingresar al Sistema")
+        submitted = str_lit.form_submit_button("INGRESAR AL SISTEMA")
     if submitted:
         if not dni or not clave: str_lit.error("Complete DNI y contraseña."); return
         with str_lit.spinner("Verificando credenciales..."):
@@ -802,7 +727,7 @@ def login():
 
 # --- GENERADORES DE PDF Y EXCEL ---
 def _cabecera_pdf(pdf, titulo, subtitulo, regional_txt="SISTEMA PROVINCIAL DE ADICIONALES"):
-    pdf.set_fill_color(11, 37, 69); pdf.rect(0, 0, 210, 20, 'F')
+    pdf.set_fill_color(0, 32, 96); pdf.rect(0, 0, 210, 20, 'F')
     pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 10)
     reg_upper = str(regional_txt).upper() if regional_txt else "DIRECCIÓN GENERAL DE SEGURIDAD"
     pdf.set_xy(5, 6); pdf.cell(200, 6, f"POLICÍA DE LA PROVINCIA DE LA RIOJA - {reg_upper}", ln=True, align="center")
@@ -816,8 +741,8 @@ def generar_pdf_suspension(row: pd.Series, motivo: str) -> str:
     pdf = FPDF(); pdf.add_page()
     _cabecera_pdf(pdf, "INFORME DE SUSPENSIÓN DE SERVICIO", f"ID de Servicio: {row.get(COL_ID_SERV, '')}", str(row.get(COL_REGIONAL, '')))
     
-    pdf.set_fill_color(153, 27, 27); pdf.set_text_color(255, 255, 255)
-    pdf.set_font("helvetica", "B", 22); pdf.cell(0, 18, "EVENTO SUSPENDIDO", ln=True, align="center", fill=True)
+    pdf.set_fill_color(198, 40, 40); pdf.set_text_color(255, 255, 255)
+    pdf.set_font("helvetica", "B", 24); pdf.cell(0, 20, "EVENTO SUSPENDIDO", ln=True, align="center", fill=True)
     
     pdf.ln(5); pdf.set_text_color(0, 0, 0); pdf.set_font("helvetica", "B", 12)
     pdf.cell(0, 10, f"Motivo: {motivo}", ln=True, align="center"); pdf.ln(10)
@@ -828,7 +753,7 @@ def generar_pdf_suspension(row: pd.Series, motivo: str) -> str:
         pdf.set_font("helvetica", "", 10); pdf.cell(w_val, 8, f" {val}", 1, 1, 'L')
 
     def seccion_titulo(titulo):
-        pdf.ln(4); pdf.set_font("helvetica", "B", 11); pdf.set_fill_color(11, 37, 69)
+        pdf.ln(4); pdf.set_font("helvetica", "B", 11); pdf.set_fill_color(0, 32, 96)
         pdf.set_text_color(255, 255, 255); pdf.cell(190, 8, f"  {titulo}", 1, 1, 'L', True)
         pdf.set_text_color(0, 0, 0)
 
@@ -903,7 +828,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
         pdf.set_font("helvetica", "", 9); pdf.cell(w_val, 6, f" {val}", 1, 1, 'L')
 
     def seccion_titulo(titulo):
-        pdf.ln(2); pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(11, 37, 69)
+        pdf.ln(2); pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(0, 32, 96)
         pdf.set_text_color(255, 255, 255); pdf.cell(190, 6, f"  {titulo}", 1, 1, 'L', True)
         pdf.set_text_color(0, 0, 0)
 
@@ -984,7 +909,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
         try:
             img = Image.open(img_data)
             if img.mode in ("RGBA", "P"): img = img.convert("RGB")
-            pdf.add_page(); pdf.set_font("helvetica", "B", 12); pdf.set_text_color(11, 37, 69)
+            pdf.add_page(); pdf.set_font("helvetica", "B", 12); pdf.set_text_color(0, 32, 96)
             pdf.cell(0, 10, f"ANEXO: {titulo.upper()}", ln=True, align="center"); pdf.ln(5)
             ancho_max = 190; ancho_img, alto_img = img.size; proporcion = alto_img / ancho_img
             alto_render = ancho_max * proporcion
@@ -1175,7 +1100,7 @@ def generar_pdf_consolidado(
     pdf.set_margins(10, 10, 10)
     pdf.add_page(orientation="L")
     reg_cab = _pdf_safe(_resolver_encabezado_consolidado(df_servicios, titulo_filtro, regional_usuario))
-    pdf.set_fill_color(11, 37, 69)
+    pdf.set_fill_color(0, 32, 96)
     pdf.rect(0, 0, 297, 16, "F")
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("helvetica", "B", 10)
@@ -1191,12 +1116,13 @@ def generar_pdf_consolidado(
     pdf.set_text_color(0, 0, 0)
     pdf.ln(4)
 
+    # Columnas suman 277 mm: 11 + 36 + 22 + 38 + 90 + 20 + 20 + 22 + 18 = 277
     anchos_h1 = [11, 36, 22, 38, 90, 20, 20, 22, 18]
     headers_h1 = ["[ ]", "ID Servicio", "Fecha", "Dependencia", "Evento / Predio", "Adic.", "Comb.", "Total", "Asist."]
     aligs_h1 = ["C", "L", "L", "L", "L", "R", "R", "R", "C"]
 
     pdf.set_font("helvetica", "B", 8)
-    pdf.set_fill_color(11, 37, 69)
+    pdf.set_fill_color(0, 32, 96)
     pdf.set_text_color(255, 255, 255)
     for w_col, h_txt, al in zip(anchos_h1, headers_h1, aligs_h1):
         pdf.cell(w_col, 7, f" {h_txt}" if al == "L" else h_txt, 1, 0, al, True)
@@ -1241,7 +1167,7 @@ def generar_pdf_consolidado(
         if pdf.get_y() + alto_fila > pdf.h - 16:
             pdf.add_page(orientation="L")
             pdf.set_font("helvetica", "B", 8)
-            pdf.set_fill_color(11, 37, 69)
+            pdf.set_fill_color(0, 32, 96)
             pdf.set_text_color(255, 255, 255)
             for w_col, h_txt, al in zip(anchos_h1, headers_h1, aligs_h1):
                 pdf.cell(w_col, 7, f" {h_txt}" if al == "L" else h_txt, 1, 0, al, True)
@@ -1256,6 +1182,7 @@ def generar_pdf_consolidado(
             x_curr += w_col
         pdf.set_xy(10, y_curr + alto_fila)
 
+    # Fila de Totales Contables al pie de la planilla
     pdf.set_font("helvetica", "B", 8)
     pdf.set_fill_color(232, 245, 233)
     pdf.cell(sum(anchos_h1[:5]), 7.5, f" TOTALES GENERALES ({len(df_servicios)} SERVICIOS)", 1, 0, "R", True)
@@ -1264,6 +1191,7 @@ def generar_pdf_consolidado(
     pdf.cell(anchos_h1[7], 7.5, f"${acum_total:,.0f}", 1, 0, "R", True)
     pdf.cell(anchos_h1[8], 7.5, "-", 1, 1, "C", True)
 
+    # --- DETALLE + ASISTENCIA + COMPROBANTE POR CADA SERVICIO (VERTICAL) ---
     pdf.set_margins(10, 10, 10)
     for _, row in df_servicios.iterrows():
         pdf.add_page(orientation="P")
@@ -1328,7 +1256,7 @@ def generar_pdf_consolidado(
         if incluir_asistencias:
             pdf.ln(3)
             pdf.set_font("helvetica", "B", 9)
-            pdf.set_fill_color(11, 37, 69)
+            pdf.set_fill_color(0, 32, 96)
             pdf.set_text_color(255, 255, 255)
             pdf.cell(190, 6, f"  PLANILLA DE ASISTENCIA CARGADA ({id_full})", 1, 1, "L", True)
             pdf.set_text_color(0, 0, 0)
@@ -1384,7 +1312,7 @@ def generar_pdf_consolidado(
                         img = img.convert("RGB")
                     pdf.ln(4)
                     pdf.set_font("helvetica", "B", 10)
-                    pdf.set_text_color(11, 37, 69)
+                    pdf.set_text_color(0, 32, 96)
                     pdf.cell(0, 7, f"COMPROBANTE DE PAGO - {id_full}", ln=True, align="C")
                     pdf.set_text_color(0, 0, 0)
                     pdf.ln(2)
@@ -1470,7 +1398,7 @@ def _bloque_consolidado_ui(
         dep_v = str(r.get(COL_DEP, "")).strip()
         return f"{id_v}__{fec_v}__{ev_v}__{dep_v}__{pos}"
 
-    with str_lit.expander("Generar Reporte Consolidado (PDF o Excel)"):
+    with str_lit.expander("🖨️ Generar Reporte Consolidado (PDF o Excel)"):
         df_todo_ord = _ordenar_df_por_fecha_asc(base_amplia, COL_FECHA).reset_index(drop=True)
 
         mapa_todos = {}
@@ -1532,7 +1460,7 @@ def _bloque_consolidado_ui(
             str_lit.warning("La fecha 'Desde' no puede ser mayor que 'Hasta'.")
             return
 
-        if str_lit.button("Mostrar servicios de esta fecha / rango", key=f"btn_ver_fecha_{prefijo_key}"):
+        if str_lit.button("🔍 Mostrar servicios de esta fecha / rango", key=f"btn_ver_fecha_{prefijo_key}"):
             str_lit.session_state[key_fecha_activa] = True
 
         key_last_rango = f"last_rango_cons_{prefijo_key}"
@@ -1567,12 +1495,12 @@ def _bloque_consolidado_ui(
             else:
                 b1, b2 = str_lit.columns(2)
                 with b1:
-                    if str_lit.button("Marcar todos de este tramo", key=f"btn_marcar_tramo_{prefijo_key}"):
+                    if str_lit.button("✅ Marcar todos de este tramo", key=f"btn_marcar_tramo_{prefijo_key}"):
                         for uid, _ in filas_visibles:
                             str_lit.session_state[mapa_todos[uid]["clave_chk"]] = True
                         str_lit.rerun()
                 with b2:
-                    if str_lit.button("Desmarcar este tramo", key=f"btn_desmarcar_tramo_{prefijo_key}"):
+                    if str_lit.button("⬜ Desmarcar este tramo", key=f"btn_desmarcar_tramo_{prefijo_key}"):
                         str_lit.session_state[key_reset_lista] = [
                             mapa_todos[uid]["clave_chk"] for uid, _ in filas_visibles
                         ]
@@ -1595,7 +1523,7 @@ def _bloque_consolidado_ui(
             with c_res1:
                 str_lit.markdown(f"**Servicios anexados para el informe ({len(uids_anexados)}):**")
             with c_res2:
-                if str_lit.button("Limpiar selección", key=f"btn_limpiar_todo_{prefijo_key}"):
+                if str_lit.button("🗑️ Limpiar todo", key=f"btn_limpiar_todo_{prefijo_key}"):
                     str_lit.session_state[key_reset_lista] = [
                         info["clave_chk"] for info in mapa_todos.values()
                     ]
@@ -1621,9 +1549,9 @@ def _bloque_consolidado_ui(
 
             col_dl1, col_dl2 = str_lit.columns(2)
             with col_dl1:
-                if str_lit.button("Generar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
+                if str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
                     reg_usuario_actual = str(str_lit.session_state.get("regional", "") or "").strip()
-                    with str_lit.spinner("Generando PDF consolidado..."):
+                    with str_lit.spinner("Armando PDF consolidado..."):
                         ruta_pdf = generar_pdf_consolidado(
                             df_para_pdf,
                             df_asist=df_asist,
@@ -1638,7 +1566,7 @@ def _bloque_consolidado_ui(
 
                         nombre_cons = f"Consolidado_Servicios_{datetime.date.today().strftime('%Y%m%d')}.pdf"
                         str_lit.download_button(
-                            label=f"Descargar {nombre_cons}",
+                            label=f"📥 Descargar {nombre_cons}",
                             data=bytes_pdf,
                             file_name=nombre_cons,
                             mime="application/pdf",
@@ -1649,7 +1577,7 @@ def _bloque_consolidado_ui(
                     excel_bytes = generar_excel_consolidado(df_para_pdf)
                     nombre_xlsx = f"Rendicion_Adicionales_{datetime.date.today().strftime('%Y%m%d')}.xlsx"
                     str_lit.download_button(
-                        label=f"Descargar Excel ({nombre_xlsx})",
+                        label=f"📊 Descargar Excel ({nombre_xlsx})",
                         data=excel_bytes,
                         file_name=nombre_xlsx,
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1661,28 +1589,31 @@ def _bloque_consolidado_ui(
 def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
     html = "<html><head><meta charset='utf-8'>"
     html += "<style>"
-    html += "body { font-family: Arial, sans-serif; padding: 20px; background: #F1F5F9; }"
-    html += ".card { background: white; padding: 20px; border-radius: 8px; max-width: 800px; margin: auto; border: 1px solid #CBD5E1; }"
-    html += ".header { text-align: center; border-bottom: 2px solid #0B2545; padding-bottom: 10px; margin-bottom: 20px; }"
-    html += ".header h1 { color: #0B2545; font-size: 18px; margin: 0; }"
-    html += ".header h2 { color: #7F1D1D; font-size: 14px; margin: 5px 0; }"
-    html += ".info { background: #F8FAFC; padding: 15px; border-radius: 5px; margin-bottom: 20px; border-left: 4px solid #0B2545; font-size: 14px; }"
-    html += ".seccion-box { border: 1px solid #CBD5E1; border-radius: 6px; padding: 15px; margin-bottom: 20px; }"
-    html += ".seccion-titulo { color: white; padding: 8px 12px; border-radius: 4px; font-weight: bold; margin-bottom: 10px; font-size: 13px; letter-spacing: 0.4px; }"
-    html += ".bg-triple { background: #312E81; }"
-    html += ".bg-doble { background: #0B2545; }"
-    html += ".bg-simple { background: #166534; }"
+    html += "body { font-family: Arial, sans-serif; padding: 20px; background: #F5F5F5; }"
+    html += ".card { background: white; padding: 20px; border-radius: 10px; max-width: 800px; margin: auto; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }"
+    html += ".header { text-align: center; border-bottom: 2px solid #002060; padding-bottom: 10px; margin-bottom: 20px; }"
+    html += ".header h1 { color: #002060; font-size: 18px; margin: 0; }"
+    html += ".header h2 { color: #8B1E1E; font-size: 14px; margin: 5px 0; }"
+    html += ".info { background: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 20px; border-left: 4px solid #002060; font-size: 14px; }"
+    html += ".seccion-box { border: 2px solid #ddd; border-radius: 8px; padding: 15px; margin-bottom: 20px; }"
+    html += ".seccion-triple { border-color: #5e35b1; }"
+    html += ".seccion-doble { border-color: #1565c0; }"
+    html += ".seccion-simple { border-color: #2e7d32; }"
+    html += ".seccion-titulo { color: white; padding: 8px; border-radius: 5px; font-weight: bold; margin-bottom: 10px; font-size: 14px; }"
+    html += ".bg-triple { background: #5e35b1; }"
+    html += ".bg-doble { background: #1565c0; }"
+    html += ".bg-simple { background: #2e7d32; }"
     html += "table { width: 100%; border-collapse: collapse; }"
-    html += "th { background: #0B2545; color: white; padding: 10px; text-align: left; font-size: 13px; }"
-    html += "td { padding: 10px; border-bottom: 1px solid #E2E8F0; font-size: 13px; vertical-align: middle; }"
-    html += ".dni { font-family: monospace; font-weight: bold; font-size: 14px; background: #F1F5F9; padding: 3px 7px; border-radius: 4px; user-select: all; color: #0F172A; }"
+    html += "th { background: #002060; color: white; padding: 10px; text-align: left; font-size: 13px; }"
+    html += "td { padding: 10px; border-bottom: 1px solid #ddd; font-size: 13px; vertical-align: middle; }"
+    html += ".dni { font-family: monospace; font-weight: bold; font-size: 15px; background: #e9ecef; padding: 4px 8px; border-radius: 4px; user-select: all; color: #8B1E1E; }"
     html += ".firma { max-width: 150px; max-height: 70px; }"
-    html += "@media print { body { background: white; padding: 0; } .card { border: none; } button { display: none; } }"
+    html += "@media print { body { background: white; padding: 0; } .card { box-shadow: none; } button { display: none; } }"
     html += "</style></head><body>"
 
     reg_subtitulo = str(regional_evento).upper() if regional_evento else "POLICÍA DE LA PROVINCIA DE LA RIOJA"
     html += "<div class='card'>"
-    html += "<div style='text-align: right;'><button onclick='window.print()' style='padding: 8px 16px; background: #0B2545; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;'>Imprimir / Guardar PDF</button></div>"
+    html += "<div style='text-align: right;'><button onclick='window.print()' style='padding: 8px 16px; background: #002060; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;'>🖨️ Imprimir / Guardar PDF</button></div>"
     html += "<div class='header'>"
     html += "<h1>POLICÍA DE LA PROVINCIA DE LA RIOJA</h1>"
     html += f"<h2>{reg_subtitulo}</h2>"
@@ -1695,8 +1626,8 @@ def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, 
     html += "</div>"
 
     if df_asistentes.empty or 'Puesto Asignado' not in df_asistentes.columns:
-        html += "<div style='text-align: center; padding: 40px; border: 1px dashed #94A3B8; border-radius: 8px; margin-top: 20px;'>"
-        html += "<h3 style='color: #64748B;'>No hay asistentes cargados en esta planilla todavía.</h3>"
+        html += "<div style='text-align: center; padding: 40px; border: 2px dashed #ccc; border-radius: 10px; margin-top: 20px;'>"
+        html += "<h3 style='color: #666;'>No hay asistentes cargados en esta planilla todavía.</h3>"
         html += "</div></div></body></html>"
         return html
 
@@ -1725,13 +1656,13 @@ def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, 
         return tabla + "</table>"
 
     if not df_triples.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-triple'>TURNO TRIPLE (12h)</div>{armar_tabla(df_triples)}</div>"
+        html += f"<div class='seccion-box seccion-triple'><div class='seccion-titulo bg-triple'>⏱️ TURNO TRIPLE (12h)</div>{armar_tabla(df_triples)}</div>"
     if not df_dobles.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-doble'>TURNO DOBLE (8h)</div>{armar_tabla(df_dobles)}</div>"
+        html += f"<div class='seccion-box seccion-doble'><div class='seccion-titulo bg-doble'>⏱️ TURNO DOBLE (8h)</div>{armar_tabla(df_dobles)}</div>"
     if not df_simples.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-simple'>TURNO SIMPLE (4h)</div>{armar_tabla(df_simples)}</div>"
+        html += f"<div class='seccion-box seccion-simple'><div class='seccion-titulo bg-simple'>⏱️ TURNO SIMPLE (4h)</div>{armar_tabla(df_simples)}</div>"
     if not df_otros.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #475569;'>OTROS PUESTOS</div>{armar_tabla(df_otros)}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #666;'>OTROS PUESTOS</div>{armar_tabla(df_otros)}</div>"
 
     html += "</div></body></html>"
     return html
@@ -1740,7 +1671,7 @@ def _render_modulos(max_modulos: int, counter: int, dia_num: int = 1):
     labels_base = ["Simple (4h)", "Doble (8h)", "Triple (12h)"]
     labels_ordenados = labels_base[:max_modulos][::-1]
     jefes_dict, subs_dict = {}, {}
-    if dia_num > 1: str_lit.markdown(f"##### Cantidades para el Día {dia_num}")
+    if dia_num > 1: str_lit.markdown(f"##### 📅 Cantidades para el Día {dia_num}")
     for label in labels_ordenados:
         str_lit.markdown(f"**Turno {label}**")
         c1, c2 = str_lit.columns(2)
@@ -1751,7 +1682,7 @@ def _render_modulos(max_modulos: int, counter: int, dia_num: int = 1):
         elif "Triple" in label: jefes_dict[2] = int(j); subs_dict[2] = int(s)
     return [jefes_dict.get(i, 0) for i in range(3)], [subs_dict.get(i, 0) for i in range(3)]
 
-# --- VISTA DE COLABORADOR ---
+# --- VISTA DE COLABORADOR (POR REGIONAL / DEPENDENCIA) ---
 def vista_colaborador():
     nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Personal Policial")
     regional_usuario = str(str_lit.session_state.get("regional", "")).strip()
@@ -1760,25 +1691,25 @@ def vista_colaborador():
     tarifas = cargar_parametros_tarifas()
     
     str_lit.sidebar.markdown(f"**{nombre_efectivo}**")
-    str_lit.sidebar.caption(f"{regional_usuario} · {dep_usuario}")
+    str_lit.sidebar.caption(f"📍 {regional_usuario} | {dep_usuario}")
     boton_refrescar()
-    if str_lit.sidebar.button("Cerrar Sesión"): cerrar_sesion_completa()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
 
     str_lit.markdown(f"### {saludo}")
     seccion_col = str_lit.radio(
         "Navegación",
-        ["Nueva Solicitud", "Enlaces Asistencia", "Planillas Escaneadas", "Historial"],
+        ["🟢 Nuevo", "📲 Enlaces", "⏳ Escaneos", "📜 Historial"],
         horizontal=True,
         label_visibility="collapsed",
         key="nav_col",
     )
     counter = str_lit.session_state.form_counter
 
-    if seccion_col == "Nueva Solicitud":
+    if seccion_col == "🟢 Nuevo":
         str_lit.subheader("Solicitud de Servicio Adicional")
         str_lit.info(
-            f"**Regional:** {regional_usuario} &nbsp;|&nbsp; **Dependencia:** {dep_usuario}  \n"
-            f"Aranceles vigentes: Jefe **${tarifas['precio_jefe']:,.0f}** · Subalterno **${tarifas['precio_sub']:,.0f}** (por módulo de 4h)"
+            f"🏢 **Regional:** {regional_usuario} &nbsp;|&nbsp; **Dependencia:** {dep_usuario}  \n"
+            f"💲 Aranceles vigentes: Jefe **${tarifas['precio_jefe']:,.0f}** | Subalterno **${tarifas['precio_sub']:,.0f}** (por módulo de 4h)"
         )
         
         if dep_usuario.lower() in ("", "regional", "todas"):
@@ -1825,7 +1756,7 @@ def vista_colaborador():
                             str_lit.rerun()
 
                 if str_lit.session_state.get(f"org_reconocido_{counter}", False):
-                    str_lit.info(f"Organizador registrado: {str_lit.session_state.get(f'org_nombre_auto_{counter}', '')} · CUIL: {str_lit.session_state.get(f'org_cuil_auto_{counter}', '')}")
+                    str_lit.info(f"💡 Organizador: {str_lit.session_state.get(f'org_nombre_auto_{counter}', '')} | CUIL: {str_lit.session_state.get(f'org_cuil_auto_{counter}', '')}")
 
                 nombre_default = str_lit.session_state.get(f"org_nombre_auto_{counter}", "")
                 cuil_default_org = str_lit.session_state.get(f"org_cuil_auto_{counter}", "")
@@ -1851,7 +1782,7 @@ def vista_colaborador():
                                     str_lit.rerun()
                         
                         if str_lit.session_state.get(f"pag_reconocido_{counter}", False):
-                            str_lit.info(f"Pagador registrado: {str_lit.session_state.get(f'pag_nombre_auto_{counter}', '')} · CUIL: {str_lit.session_state.get(f'pag_cuil_auto_{counter}', '')}")
+                            str_lit.info(f"💡 Pagador: {str_lit.session_state.get(f'pag_nombre_auto_{counter}', '')} | CUIL: {str_lit.session_state.get(f'pag_cuil_auto_{counter}', '')}")
                         
                         nombre_pag_default = str_lit.session_state.get(f"pag_nombre_auto_{counter}", "")
                         cuil_pag_default = str_lit.session_state.get(f"pag_cuil_auto_{counter}", "")
@@ -1863,6 +1794,7 @@ def vista_colaborador():
                     pagado_por = ""; cuil_pagado_por = ""
 
                 if pagado_por.strip() and cuil_pagado_por.strip():
+                    # Catálogo de predios frecuentes con km ida y vuelta
                     df_predios = cargar_predios_df()
                     km_sugerido_predio = 0.0
                     predios_dep = pd.DataFrame()
@@ -1873,12 +1805,12 @@ def vista_colaborador():
                         ]
 
                     if not predios_dep.empty:
-                        lista_p = ["Ingresar otro predio / ubicación..."] + [
+                        lista_p = ["✍️ Escribir otro predio / ubicación..."] + [
                             f"{r.get('predio', '')} ({_parsear_monto(r.get('km_ida_vuelta', 0), 0):.1f} km ida y vuelta)"
                             for _, r in predios_dep.iterrows()
                         ]
                         sel_predio = str_lit.selectbox("Predio frecuente (autocompleta km ida y vuelta)", options=lista_p, key=f"sel_pred_{counter}")
-                        if sel_predio != "Ingresar otro predio / ubicación...":
+                        if sel_predio != "✍️ Escribir otro predio / ubicación...":
                             idx_p = lista_p.index(sel_predio) - 1
                             fila_p = predios_dep.iloc[idx_p]
                             ubicacion_predio = str(fila_p.get("predio", "")).strip()
@@ -1896,9 +1828,9 @@ def vista_colaborador():
                         _, max_modulos = calcular_monto_y_modulos(hora_inicio, hora_fin)
                         
                         if cant_dias == 2:
-                            str_lit.markdown("---"); str_lit.markdown("### Distribución Día 1")
+                            str_lit.markdown("---"); str_lit.markdown("### 📅 Distribución Día 1")
                             jefes_d1, subs_d1 = _render_modulos(max_modulos, counter, dia_num=1)
-                            str_lit.markdown("---"); str_lit.markdown("### Distribución Día 2")
+                            str_lit.markdown("---"); str_lit.markdown("### 📅 Distribución Día 2")
                             jefes_d2, subs_d2 = _render_modulos(max_modulos, counter, dia_num=2)
                             
                             monto_d1 = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
@@ -1917,15 +1849,15 @@ def vista_colaborador():
 
                             html_monto = f"""
                                 <div class="monto-box">
-                                    <div style="font-size: 0.72rem; color: #64748B; font-weight: 600; margin-bottom: 6px;">TOTALES ESTIMADOS</div>
-                                    <div style="display: flex; justify-content: space-around; margin-bottom: 6px; border-bottom: 1px solid #E2E8F0; padding-bottom: 6px;">
-                                        <div><div style="font-size: 0.7rem; color: #64748B;">Día 1</div><div style="font-size: 0.95rem; font-weight: 700; color: #166534;">${monto_d1:,.2f}</div></div>
-                                        <div><div style="font-size: 0.7rem; color: #64748B;">Día 2</div><div style="font-size: 0.95rem; font-weight: 700; color: #166534;">${monto_d2:,.2f}</div></div>
+                                    <div style="font-size: 0.8rem; color: #555; font-weight: bold; margin-bottom: 5px;">TOTALES ESTIMADOS</div>
+                                    <div style="display: flex; justify-content: space-around; margin-bottom: 5px; border-bottom: 1px solid #ccc; padding-bottom: 5px;">
+                                        <div><div style="font-size: 0.7rem; color: #666;">Día 1</div><div style="font-size: 1rem; font-weight: bold; color: #2E7D32;">${monto_d1:,.2f}</div></div>
+                                        <div><div style="font-size: 0.7rem; color: #666;">Día 2</div><div style="font-size: 1rem; font-weight: bold; color: #2E7D32;">${monto_d2:,.2f}</div></div>
                                     </div>
-                                    <div style="font-size: 0.85rem; color: #1E293B; font-weight: 600;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
-                                    <div style="font-size: 0.85rem; color: #0B2545; font-weight: 600;">Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
-                                    <div style="font-size: 1.25rem; font-weight: 700; color: #14532D; margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.72rem; color: #64748B; margin-top: 3px;">Jefes: {total_jefes} · Subalternos: {total_subalternos} · Móviles: {res_combustible['cant_moviles']}</div>
+                                    <div style="font-size: 0.85rem; color: #1B5E20; font-weight: 700;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 700;">Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
+                                    <div style="font-size: 1.25rem; font-weight: 800; color: #1B5E20; margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
+                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {res_combustible['cant_moviles']}</div>
                                 </div>
                             """
                         else:
@@ -1942,16 +1874,17 @@ def vista_colaborador():
                             
                             html_monto = f"""
                                 <div class="monto-box">
-                                    <div style="font-size: 0.72rem; color: #64748B; font-weight: 600;">TOTAL ESTIMADO</div>
-                                    <div style="font-size: 0.85rem; color: #1E293B; font-weight: 600; margin-top: 4px;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
-                                    <div style="font-size: 0.85rem; color: #0B2545; font-weight: 600;">Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
+                                    <div style="font-size: 0.8rem; color: #555; font-weight: bold;">TOTAL ESTIMADO</div>
+                                    <div style="font-size: 0.85rem; color: #1B5E20; font-weight: 700; margin-top: 4px;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 700;">Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
                                     <div class="monto-total" style="margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.72rem; color: #64748B; margin-top: 3px;">Jefes: {total_jefes} · Subalternos: {total_subalternos} · Móviles: {res_combustible['cant_moviles']}</div>
+                                    <div style="font-size: 0.7rem; color: #666; margin-top: 2px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {res_combustible['cant_moviles']}</div>
                                 </div>
                             """
                         
                         str_lit.markdown(html_monto, unsafe_allow_html=True)
 
+                        # Vista previa rápida de verificación antes del envío
                         fechas_resumen = (
                             f"{fec_inicio.strftime('%d/%m/%Y')}"
                             if cant_dias == 1
@@ -1960,11 +1893,11 @@ def vista_colaborador():
                         str_lit.markdown(
                             f"""
                             <div class="preview-box">
-                                <div style="font-weight: 700; color: #0B2545; margin-bottom: 4px; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.4px;">Resumen de verificación previo al envío</div>
-                                • <b>Evento:</b> {tipo_evento} &nbsp;|&nbsp; <b>Predio:</b> {ubicacion_predio}<br>
+                                <b>📋 Resumen previo al envío:</b><br>
+                                • <b>Evento:</b> {tipo_evento} | <b>Predio:</b> {ubicacion_predio}<br>
                                 • <b>Fecha(s):</b> {fechas_resumen} ({hora_inicio.strftime('%H:%M')} a {hora_fin.strftime('%H:%M')})<br>
                                 • <b>Recursos Humanos:</b> {total_jefes} Jefe(s) y {total_subalternos} Subalterno(s) — <b>${monto_adicionales:,.2f}</b><br>
-                                • <b>Recursos Logísticos:</b> {res_combustible['cant_moviles']} Móvil(es) · {res_combustible['km_recorridos']:.1f} km (ida y vuelta) · {res_combustible['litros_totales']:.2f} L — <b>${monto_combustible:,.2f}</b><br>
+                                • <b>Recursos Logísticos:</b> {res_combustible['cant_moviles']} Móvil(es) | {res_combustible['km_recorridos']:.1f} km (ida y vuelta) | {res_combustible['litros_totales']:.2f} L — <b>${monto_combustible:,.2f}</b><br>
                                 • <b>Total a Facturar:</b> <b>${monto_total:,.2f}</b> ({pagado_por})
                             </div>
                             """,
@@ -1972,10 +1905,10 @@ def vista_colaborador():
                         )
                         
                         with str_lit.form(f"form_envio_{counter}"):
-                            file_comp = str_lit.file_uploader("Comprobante de Pago (Obligatorio)", type=["png", "jpg", "jpeg", "pdf"], key=f"comp_{counter}")
+                            file_comp = str_lit.file_uploader("Comprobante de Pago (OBLIGATORIO)", type=["png", "jpg", "jpeg", "pdf"], key=f"comp_{counter}")
                             file_hab = str_lit.file_uploader("Habilitación Municipal (Opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"hab_{counter}")
                             file_cont = str_lit.file_uploader("Contrato (Opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"cont_{counter}")
-                            submitted = str_lit.form_submit_button("Enviar Solicitud Definitiva")
+                            submitted = str_lit.form_submit_button("🚀 Enviar Solicitud Definitiva")
 
                         if submitted:
                             df_actual = cargar_servicios_df()
@@ -1990,7 +1923,7 @@ def vista_colaborador():
 
                             if not str(dep_a_cargar).strip(): str_lit.error("Debe indicar la Dependencia.")
                             elif dup_id:
-                                str_lit.error(f"Ya existe un servicio activo ({dup_id}) cargado para {dep_a_cargar} el {fec_inicio.strftime('%d/%m/%Y')} en {ubicacion_predio} ({horario_str_val}). Revisá el Historial antes de volver a enviarlo.")
+                                str_lit.error(f"⚠️ Ya existe un servicio activo ({dup_id}) cargado para {dep_a_cargar} el {fec_inicio.strftime('%d/%m/%Y')} en {ubicacion_predio} ({horario_str_val}). Revisá el Historial antes de volver a enviarlo.")
                             elif total_jefes == 0 and total_subalternos == 0: str_lit.error("Asigne al menos un efectivo.")
                             elif res_combustible["cant_moviles"] > 0 and (res_combustible["km_recorridos"] <= 0 or res_combustible["precio_litro"] <= 0):
                                 str_lit.error("Complete la distancia total (ida y vuelta) en km y el valor por litro de Infinia Diesel para los móviles asignados.")
@@ -2058,20 +1991,20 @@ def vista_colaborador():
                                     }
                                     return _post_apps_script(payload)
 
-                                with str_lit.spinner("Procesando adjuntos y enviando solicitud..."):
+                                with str_lit.spinner("Optimizando adjuntos y enviando solicitud..."):
                                     ids_creados = []
                                     if cant_dias == 2:
                                         id_d1 = f"{base_id}_D1"; id_d2 = f"{base_id}_D2"
                                         res1 = enviar_payload(id_d1, fec_inicio.strftime('%d/%m/%Y'), tipo_evento_d1)
                                         res2 = enviar_payload(id_d2, fec_fin.strftime('%d/%m/%Y'), tipo_evento_d2)
                                         if res1.get("status") == "success" and res2.get("status") == "success":
-                                            str_lit.success(f"Solicitudes registradas correctamente (IDs: {id_d1} y {id_d2}).")
+                                            str_lit.success(f"¡Solicitudes registradas! (IDs: {id_d1} y {id_d2})")
                                             ids_creados = [id_d1, id_d2]
                                         else: str_lit.error("Hubo un error al guardar uno de los días.")
                                     else:
                                         res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento)
                                         if res.get("status") == "success":
-                                            str_lit.success(f"Solicitud registrada correctamente (ID: {base_id}).")
+                                            str_lit.success(f"¡Solicitud registrada! (ID: {base_id})")
                                             ids_creados = [base_id]
                                         else: str_lit.error(f"Error al enviar: {res.get('message')}")
 
@@ -2092,7 +2025,7 @@ def vista_colaborador():
     else:
         df_propio = pd.DataFrame()
 
-    if seccion_col == "Enlaces Asistencia":
+    if seccion_col == "📲 Enlaces":
         str_lit.subheader("Enviar Enlace de Asistencia al Jefe a Cargo del Evento")
         if not df_propio.empty:
             col_c1, col_c2 = str_lit.columns(2)
@@ -2121,9 +2054,9 @@ def vista_colaborador():
                     str_lit.markdown("---")
                     mensaje_wa = f"Hola, te envío el enlace para cargar la planilla de asistencia del servicio *{id_sel_env}* ({row_data_env.get(COL_TIPO_EV, '')}):\n\n{link_formulario_limpio}"
                     url_wa_directo = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
-                    str_lit.markdown(f'<a href="{url_wa_directo}" target="_blank" style="text-decoration:none;"><button style="background-color: #15803D; color: white; border: none; padding: 11px 18px; font-size: 0.92rem; font-weight: 600; border-radius: 6px; cursor: pointer; width: 100%; margin-bottom: 10px;">Enviar Formulario por WhatsApp al Jefe del Evento</button></a>', unsafe_allow_html=True)
+                    str_lit.markdown(f'<a href="{url_wa_directo}" target="_blank" style="text-decoration:none;"><button style="background-color: #25D366; color: white; border: none; padding: 12px 20px; font-size: 1rem; font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 10px;">📲 Enviar Formulario por WhatsApp al Jefe del Evento</button></a>', unsafe_allow_html=True)
                     with str_lit.expander("Ver enlace en texto"): str_lit.code(link_formulario_limpio, language="text")
-                    if str_lit.button("Marcar Enlace como Enviado", key="btn_marcar_env_col"):
+                    if str_lit.button("✅ Marcar Enlace como Enviado", key="btn_marcar_env_col"):
                         try:
                             hoja_serv = abrir_hoja(HOJA_SERVICIOS)
                             cell = hoja_serv.find(str(id_sel_env))
@@ -2132,7 +2065,7 @@ def vista_colaborador():
                                 col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Enlace Asistencia" in str(val)), -1)
                                 if col_index != -1:
                                     hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado")
-                                    str_lit.success("Enlace marcado como enviado.")
+                                    str_lit.success("¡Enlace marcado como enviado!")
                                     registrar_auditoria(nombre_efectivo, "Envío de Enlace (Colaborador)", f"ID: {id_sel_env}")
                                     str_lit.cache_data.clear(); str_lit.rerun()
                                 else: str_lit.error("No se encontró la columna 'Enlace Asistencia'.")
@@ -2140,8 +2073,8 @@ def vista_colaborador():
         else:
             str_lit.info("No hay servicios registrados para esta dependencia.")
 
-    elif seccion_col == "Planillas Escaneadas":
-        str_lit.subheader("Servicios Pendientes de Planilla de Asistencia")
+    elif seccion_col == "⏳ Escaneos":
+        str_lit.header("Servicios Pendientes de Planilla de Asistencia")
         if not df_propio.empty:
             col_a1 = next((c for c in df_propio.columns if "asistencia día 1" in str(c).lower() or "asistencia 1" in str(c).lower()), None)
             col_a2 = next((c for c in df_propio.columns if "asistencia día 2" in str(c).lower() or "asistencia 2" in str(c).lower()), None)
@@ -2155,12 +2088,12 @@ def vista_colaborador():
                 return (a1_val == "" or a2_val == "") if " y " in fec else (a1_val == "")
 
             df_pend = df_propio[df_propio.apply(esta_pendiente, axis=1)]
-            if df_pend.empty: str_lit.success("Sin planillas pendientes de carga.")
+            if df_pend.empty: str_lit.success("🎉 ¡Sin pendientes!")
             else:
                 for _, row in df_pend.iterrows():
                     id_serv = row.get(COL_ID_SERV) or row.iloc[0]
                     fec_ev = str(row.get(COL_FECHA) or '')
-                    with str_lit.expander(f"Expediente: {id_serv} · Fecha: {fec_ev}"):
+                    with str_lit.expander(f"📁 EXPEDIENTE: {id_serv} | 📅 {fec_ev}"):
                         with str_lit.form(f"form_asist_1_{id_serv}"):
                             file_a1 = str_lit.file_uploader("Planilla Asistencia (Escaneada / Foto)", type=["png", "jpg", "jpeg", "pdf"], key=f"f1_{id_serv}")
                             sub_a1 = str_lit.form_submit_button("Subir Archivo al Expediente")
@@ -2174,17 +2107,17 @@ def vista_colaborador():
                                 "name_asist": f"{id_serv}_asistencia.{ext_a}",
                                 "type_asist": type_a,
                             }
-                            with str_lit.spinner("Procesando y subiendo archivo..."):
+                            with str_lit.spinner("Optimizando y subiendo archivo..."):
                                 res = _post_apps_script(payload)
                                 if res.get("status") == "success":
-                                    str_lit.success("Planilla adjuntada correctamente.")
+                                    str_lit.success("¡Planilla adjuntada!")
                                     str_lit.cache_data.clear(); str_lit.rerun()
                                 else: str_lit.error(f"Error: {res.get('message')}")
         else:
             str_lit.info("No hay servicios registrados.")
 
-    elif seccion_col == "Historial":
-        str_lit.subheader("Historial General")
+    elif seccion_col == "📜 Historial":
+        str_lit.header("Historial General")
         if not df_propio.empty:
             rango_hist = str_lit.date_input("Filtrar historial por fecha (o rango):", value=[], key="rango_hist_col")
             df_hist_mostrar = filtrar_por_rango_fecha(df_propio, COL_FECHA, rango_hist)
@@ -2192,24 +2125,23 @@ def vista_colaborador():
         else:
             str_lit.info("No hay registros disponibles.")
 
-# --- VISTA DEL OBSERVADOR (SOLO LECTURA GLOBAL) ---
+# --- VISTA DEL OBSERVADOR (EX CENTRAL - SOLO LECTURA GLOBAL) ---
 def vista_observador():
     nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Observador")
     saludo = obtener_saludo(nombre_efectivo)
     
-    str_lit.sidebar.markdown(f"**{nombre_efectivo}**")
-    str_lit.sidebar.caption("Observador · Solo lectura")
+    str_lit.sidebar.markdown(f"**{nombre_efectivo}** (OBSERVADOR - SOLO LECTURA)")
     boton_refrescar()
-    if str_lit.sidebar.button("Cerrar Sesión"): cerrar_sesion_completa()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
 
     str_lit.markdown(f"### {saludo}")
-    str_lit.markdown("#### Panel Provincial de Consulta y Descarga")
+    str_lit.markdown("#### 📊 Panel Provincial de Consulta y Descarga")
     
     data = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
     regionales_disponibles = ["Todas las Regionales"] + sorted(list(set(REGIONALES_VALIDAS + (data[COL_REGIONAL].dropna().unique().tolist() if not data.empty and COL_REGIONAL in data.columns else []))))
-    regional_sel = str_lit.selectbox("Filtrar por Unidad Regional:", options=regionales_disponibles, key="reg_obs")
+    regional_sel = str_lit.selectbox("🗺️ Filtrar por Unidad Regional:", options=regionales_disponibles, key="reg_obs")
 
     data_vista = data.copy()
     if not data_vista.empty and regional_sel != "Todas las Regionales" and COL_REGIONAL in data_vista.columns:
@@ -2235,26 +2167,26 @@ def vista_observador():
     with c2:
         str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Monto Facturado</div><div class="kpi-value">${total_monto:,.0f}</div></div>', unsafe_allow_html=True)
     with c3:
-        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asistencia</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
+        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asist.</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
     
     str_lit.markdown("<br>", unsafe_allow_html=True)
 
     seccion_obs = str_lit.radio(
         "Sección Observador",
-        ["Expedientes", "Planillas de Asistencia"],
+        ["📄 Expedientes", "📊 Planillas de Asistencia"],
         horizontal=True,
         label_visibility="collapsed",
         key="nav_obs",
     )
 
-    if seccion_obs == "Expedientes":
+    if seccion_obs == "📄 Expedientes":
         str_lit.subheader("Listado de Expedientes")
         if not data_vista.empty:
             c_b1, c_b2 = str_lit.columns(2)
             with c_b1:
-                busqueda = str_lit.text_input("Buscar por ID, Evento, Organizador o Dependencia:", key="busq_obs")
+                busqueda = str_lit.text_input("🔍 Buscar por ID, Evento, Organizador o Dependencia:", key="busq_obs")
             with c_b2:
-                rango_fecha_obs = str_lit.date_input("Filtrar por fecha (o rango):", value=[], key="rango_obs")
+                rango_fecha_obs = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_obs")
             
             df_filtrado = data_vista.copy()
             df_filtrado = filtrar_por_rango_fecha(df_filtrado, COL_FECHA, rango_fecha_obs)
@@ -2282,7 +2214,7 @@ def vista_observador():
                     row_data = data[data[COL_ID_SERV].astype(str) == id_sel].iloc[0]
                     str_lit.markdown("---")
                     
-                    if str_lit.button("Generar PDF con Constancias"):
+                    if str_lit.button("🚀 Generar PDF con Constancias"):
                         with str_lit.spinner("Generando PDF..."):
                             pdf_path = generar_pdf_servicio(row_data)
                             with open(pdf_path, "rb") as f: pdf_bytes = f.read()
@@ -2296,9 +2228,9 @@ def vista_observador():
                             except: fecha_formateada = fec_sel.replace("/", "")
                             
                             nombre_archivo = f"Contratacion_Servicio_Adicional_{nombre_ev}_{fecha_formateada}.pdf".replace(" ", "_")
-                            str_lit.download_button(label=f"Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
+                            str_lit.download_button(label=f"📥 Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
 
-    elif seccion_obs == "Planillas de Asistencia":
+    elif seccion_obs == "📊 Planillas de Asistencia":
         str_lit.subheader("Listado de Planillas de Asistencia")
         if not df_asist.empty and COL_ID_SERV in df_asist.columns:
             df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
@@ -2310,9 +2242,9 @@ def vista_observador():
             if not df_resumen.empty:
                 c_a1, c_a2 = str_lit.columns(2)
                 with c_a1:
-                    busqueda_asist = str_lit.text_input("Buscar evento por nombre:", key="busq_asist_obs")
+                    busqueda_asist = str_lit.text_input("🔍 Buscar evento por nombre:", key="busq_asist_obs")
                 with c_a2:
-                    rango_asist_obs = str_lit.date_input("Filtrar por fecha (o rango):", value=[], key="rango_asist_obs")
+                    rango_asist_obs = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_asist_obs")
 
                 df_resumen = filtrar_por_rango_fecha(df_resumen, COL_FECHA, rango_asist_obs)
                 if busqueda_asist:
@@ -2330,7 +2262,7 @@ def vista_observador():
                     df_filtrado_evento = df_asist[df_asist[COL_ID_SERV].astype(str) == id_sel_asist]
                     row_serv_asist = df_resumen[df_resumen[COL_ID_SERV].astype(str) == id_sel_asist].iloc[0]
                     
-                    if str_lit.button("Generar Reporte Web (HTML)"):
+                    if str_lit.button("📄 Generar Reporte Web (HTML)"):
                         with str_lit.spinner("Generando reporte..."):
                             html_content = generar_reporte_html(
                                 df_filtrado_evento, id_sel_asist, str(row_serv_asist.get(COL_TIPO_EV, "")), 
@@ -2343,22 +2275,22 @@ def vista_observador():
                             nombre_archivo = f"Asistencia_{nombre_ev}_{fec_sel.replace('/','-')}.html"
                             
                             str_lit.download_button(
-                                label=f"Descargar {nombre_archivo}", data=html_content, file_name=nombre_archivo,
-                                mime="text/html", help="Descargá este archivo para enviarlo o imprimirlo."
+                                label=f"📥 Descargar {nombre_archivo}", data=html_content, file_name=nombre_archivo,
+                                mime="text/html", help="Descargá este archivo y envialo por WhatsApp o imprimilo."
                             )
             else:
                 str_lit.info("No hay planillas de asistencia para el filtro seleccionado.")
         else:
             str_lit.info("Aún no hay registros de asistencia.")
 
-# --- PANEL DE ADMINISTRACIÓN ---
+# --- PANEL DE ADMINISTRACIÓN (SUPERADMIN Y ADMINS REGIONALES) ---
 def vista_admin():
     nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Administrador")
     regional_admin = str(str_lit.session_state.get("regional", "")).strip()
     super_admin = es_super_admin()
     saludo = obtener_saludo(nombre_efectivo)
 
-    etiqueta_rol = "Super Administrador" if super_admin else f"Administrador · {regional_admin}"
+    etiqueta_rol = "SUPER ADMINISTRADOR (AUTOR)" if super_admin else f"ADMINISTRADOR ({regional_admin.upper()})"
     str_lit.sidebar.markdown(f"**{nombre_efectivo}**")
     str_lit.sidebar.caption(etiqueta_rol)
 
@@ -2366,8 +2298,8 @@ def vista_admin():
 
     if super_admin:
         str_lit.sidebar.markdown("---")
-        str_lit.sidebar.subheader("Control de Sistema")
-        nuevo_modo_toggle = str_lit.sidebar.toggle("Modo Mantenimiento", value=modo_mant_actual)
+        str_lit.sidebar.subheader("⚙️ Control de Sistema")
+        nuevo_modo_toggle = str_lit.sidebar.toggle("🛠️ Modo Mantenimiento", value=modo_mant_actual)
         
         if nuevo_modo_toggle != modo_mant_actual:
             estado_str = "ACTIVO" if nuevo_modo_toggle else "INACTIVO"
@@ -2379,24 +2311,24 @@ def vista_admin():
                 else: str_lit.error("No se pudo actualizar el mantenimiento.")
 
     boton_refrescar()
-    if str_lit.sidebar.button("Cerrar Sesión"): cerrar_sesion_completa()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
 
     str_lit.markdown(f"### {saludo}")
-    str_lit.markdown("#### Resumen General")
+    str_lit.markdown("#### 📊 Resumen General")
     
     data_total = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
     if super_admin:
         regionales_disp = ["Todas las Regionales"] + sorted(list(set(REGIONALES_VALIDAS + (data_total[COL_REGIONAL].dropna().unique().tolist() if not data_total.empty and COL_REGIONAL in data_total.columns else []))))
-        regional_filtro = str_lit.selectbox("Filtrar vista por Regional:", options=regionales_disp, key="reg_superadmin")
+        regional_filtro = str_lit.selectbox("🗺️ Filtrar vista por Regional:", options=regionales_disp, key="reg_superadmin")
         if not data_total.empty and regional_filtro != "Todas las Regionales" and COL_REGIONAL in data_total.columns:
             data = data_total[data_total[COL_REGIONAL].astype(str).str.strip() == regional_filtro].copy()
         else:
             data = data_total.copy()
     else:
         regional_filtro = regional_admin
-        str_lit.info(f"Ámbito operativo: **{regional_admin}**")
+        str_lit.info(f"📍 Ámbito operativo: **{regional_admin}**")
         if not data_total.empty and COL_REGIONAL in data_total.columns:
             data = data_total[data_total[COL_REGIONAL].astype(str).str.strip() == regional_admin].copy()
         else:
@@ -2422,18 +2354,18 @@ def vista_admin():
     with cols_kpi[1]:
         str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Monto Facturado</div><div class="kpi-value">${total_monto:,.0f}</div></div>', unsafe_allow_html=True)
     with cols_kpi[2]:
-        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asistencia</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
+        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asist.</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
     if super_admin:
         with cols_kpi[3]:
-            estado_str = "ACTIVO" if modo_mant_actual else "OPERATIVO"
-            color_str = "#991B1B" if modo_mant_actual else "#166534"
+            estado_str = "ACTIVO" if modo_mant_actual else "NORMAL"
+            color_str = "#C62828" if modo_mant_actual else "#2E7D32"
             str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Estado Sistema</div><div class="kpi-value" style="color:{color_str};">{estado_str}</div></div>', unsafe_allow_html=True)
     
     str_lit.markdown("<br>", unsafe_allow_html=True)
 
-    opciones_nav = ["Expedientes", "Enlaces", "Asistencias"]
+    opciones_nav = ["📄 Expedientes", "📲 Enlaces", "📊 Asistencias"]
     if super_admin:
-        opciones_nav.extend(["Tarifas", "Auditoría", "Mantenimiento"])
+        opciones_nav.extend(["💲 Tarifas", "📋 Auditoría", "🧹 Mantenimiento"])
 
     seccion_adm = str_lit.radio(
         "Sección Administrador",
@@ -2443,14 +2375,14 @@ def vista_admin():
         key="nav_adm",
     )
 
-    if seccion_adm == "Expedientes":
+    if seccion_adm == "📄 Expedientes":
         str_lit.subheader("Gestión de Expedientes")
         if not data.empty:
             c_f1, c_f2 = str_lit.columns(2)
             with c_f1:
-                busqueda = str_lit.text_input("Buscar por ID, Evento, Organizador o Dependencia:", key="busq_exp")
+                busqueda = str_lit.text_input("🔍 Buscar por ID, Evento, Organizador o Dependencia:", key="busq_exp")
             with c_f2:
-                rango_fecha_exp = str_lit.date_input("Filtrar por fecha (o rango):", value=[], key="rango_exp")
+                rango_fecha_exp = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_exp")
             
             filtro_estado = str_lit.radio("Filtrar expedientes:", ["Todas", "Pendientes", "Enviadas"], horizontal=True, key="filtro_exp")
             df_filtrado = data.copy()
@@ -2490,38 +2422,38 @@ def vista_admin():
 
                     str_lit.markdown("---")
                     if not puede_modificar:
-                        str_lit.info(f"Este expediente pertenece a **{reg_servicio}**. Podés descargar su PDF, pero solo el administrador de esa Regional puede modificar su estado o suspenderlo.")
+                        str_lit.info(f"👁️ Este expediente pertenece a **{reg_servicio}**. Podés descargar su PDF, pero solo el administrador de esa Regional puede modificar su estado o suspenderlo.")
 
                     if puede_modificar:
-                        with str_lit.expander("Opciones de Suspensión"):
+                        with str_lit.expander("🚨 Opciones de Suspensión"):
                             motivo_susp = str_lit.radio("Motivo:", ["Cancelación Definitiva", "Reprogramación"], key=f"susp_mot_{id_sel}")
                             nueva_fecha = None
                             if motivo_susp == "Reprogramación":
                                 nueva_fecha = str_lit.date_input("Nueva Fecha", key=f"susp_fec_{id_sel}")
                             
-                            confirmar = str_lit.checkbox("Confirmo que deseo suspender este evento", key=f"conf_susp_{id_sel}")
+                            confirmar = str_lit.checkbox("¿Está seguro de suspender este evento?", key=f"conf_susp_{id_sel}")
                             
-                            if str_lit.button("Confirmar Suspensión", type="primary", disabled=not confirmar):
+                            if str_lit.button("🚨 Confirmar Suspensión", type="primary", disabled=not confirmar):
                                 motivo_final = "Cancelado" if motivo_susp == "Cancelación Definitiva" else f"Reprogramado al {nueva_fecha.strftime('%d/%m/%Y')}"
                                 with str_lit.spinner("Suspendiendo..."):
                                     res = _post_apps_script({"action": "suspender_servicio", "id_servicio": id_sel, "motivo": motivo_final})
                                     if res.get("status") == "success":
-                                        str_lit.success("Servicio suspendido.")
+                                        str_lit.success("¡Servicio Suspendido!")
                                         registrar_auditoria(nombre_efectivo, "Suspensión", f"ID: {id_sel} - Motivo: {motivo_final}")
                                         str_lit.cache_data.clear(); str_lit.rerun()
                                     else: str_lit.error(f"Error: {res.get('message')}")
                     
                     if str(row_data.get(COL_ESTADO_CENTRAL, "")).startswith("🔴"):
-                        if str_lit.button("Generar Reporte de Suspensión"):
+                        if str_lit.button("📄 Generar Reporte de Suspensión"):
                             with str_lit.spinner("Generando PDF..."):
                                 pdf_path = generar_pdf_suspension(row_data, str(row_data.get(COL_ESTADO_CENTRAL, "")))
                                 with open(pdf_path, "rb") as f: pdf_bytes = f.read()
                                 os.unlink(pdf_path)
-                                str_lit.download_button("Descargar Reporte de Suspensión", data=pdf_bytes, file_name=f"Suspension_{id_sel}.pdf", mime="application/pdf")
+                                str_lit.download_button("📥 Descargar Reporte de Suspensión", data=pdf_bytes, file_name=f"Suspension_{id_sel}.pdf", mime="application/pdf")
 
                     c_pdf, c_estado = str_lit.columns(2)
                     with c_pdf:
-                        if str_lit.button("Generar PDF con Constancias"):
+                        if str_lit.button("🚀 Generar PDF con Constancias"):
                             with str_lit.spinner("Generando PDF..."):
                                 pdf_path = generar_pdf_servicio(row_data)
                                 with open(pdf_path, "rb") as f: pdf_bytes = f.read()
@@ -2535,11 +2467,11 @@ def vista_admin():
                                 except: fecha_formateada = fec_sel.replace("/", "")
                                 
                                 nombre_archivo = f"Contratacion_Servicio_Adicional_{nombre_ev}_{fecha_formateada}.pdf".replace(" ", "_")
-                                str_lit.download_button(label=f"Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
+                                str_lit.download_button(label=f"📥 Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
 
                     if puede_modificar:
                         with c_estado:
-                            if str_lit.button("Marcar como Enviado a Observador"):
+                            if str_lit.button("✅ Marcar como Enviado a Observador"):
                                 try:
                                     hoja_serv = abrir_hoja(HOJA_SERVICIOS)
                                     cell = hoja_serv.find(str(id_sel))
@@ -2548,7 +2480,7 @@ def vista_admin():
                                         col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Estado Central" in str(val)), -1)
                                         if col_index != -1:
                                             hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado a Central")
-                                            str_lit.success("Marcado como enviado.")
+                                            str_lit.success("¡Marcado como enviado!")
                                             registrar_auditoria(nombre_efectivo, "Envío a Observador", f"ID: {id_sel}")
                                             str_lit.cache_data.clear(); str_lit.rerun()
                                         else: str_lit.error("No se encontró la columna 'Estado Central'.")
@@ -2556,14 +2488,14 @@ def vista_admin():
         else:
             str_lit.info("No hay expedientes para mostrar.")
 
-    elif seccion_adm == "Enlaces":
+    elif seccion_adm == "📲 Enlaces":
         str_lit.subheader("Enviar Enlace de Asistencia al Encargado")
         if not data.empty:
             c_e1, c_e2 = str_lit.columns(2)
             with c_e1:
                 filtro_estado_env = str_lit.radio("Filtrar eventos:", ["Todas", "Pendientes", "Enviadas"], horizontal=True, key="filtro_env")
             with c_e2:
-                rango_fecha_env = str_lit.date_input("Filtrar por fecha (o rango):", value=[], key="rango_env")
+                rango_fecha_env = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_env")
 
             df_filtrado_env = data.copy()
             col_enlace_real = next((c for c in df_filtrado_env.columns if "Enlace Asistencia" in str(c)), "Enlace Asistencia")
@@ -2586,12 +2518,12 @@ def vista_admin():
                     puede_mod_env = (str(row_data_env.get(COL_REGIONAL, "")).strip() == regional_admin)
                     link_formulario_limpio = f"{URL_APPS_SCRIPT}?id_servicio={id_sel_env}"
                     str_lit.markdown("---")
-                    str_lit.markdown("##### Enviar Planilla al Encargado del Evento")
+                    str_lit.markdown("##### 📤 Enviar Planilla al Encargado del Evento")
                     mensaje_wa = f"Hola, te envío el enlace para cargar la planilla de asistencia del servicio *{id_sel_env}* ({row_data_env.get(COL_TIPO_EV, '')}):\n\n{link_formulario_limpio}"
                     url_wa_directo = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
-                    str_lit.markdown(f'<a href="{url_wa_directo}" target="_blank" style="text-decoration:none;"><button style="background-color: #15803D; color: white; border: none; padding: 11px 18px; font-size: 0.92rem; font-weight: 600; border-radius: 6px; cursor: pointer; width: 100%; margin-bottom: 10px;">Enviar Formulario por WhatsApp</button></a>', unsafe_allow_html=True)
+                    str_lit.markdown(f'<a href="{url_wa_directo}" target="_blank" style="text-decoration:none;"><button style="background-color: #25D366; color: white; border: none; padding: 12px 20px; font-size: 1rem; font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 10px;">📲 Enviar Formulario por WhatsApp</button></a>', unsafe_allow_html=True)
                     with str_lit.expander("Ver enlace en texto"): str_lit.code(link_formulario_limpio, language="text")
-                    if puede_mod_env and str_lit.button("Marcar Enlace como Enviado"):
+                    if puede_mod_env and str_lit.button("✅ Marcar Enlace como Enviado"):
                         try:
                             hoja_serv = abrir_hoja(HOJA_SERVICIOS)
                             cell = hoja_serv.find(str(id_sel_env))
@@ -2600,13 +2532,13 @@ def vista_admin():
                                 col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Enlace Asistencia" in str(val)), -1)
                                 if col_index != -1:
                                     hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado")
-                                    str_lit.success("Enlace marcado como enviado.")
+                                    str_lit.success("¡Enlace marcado como enviado!")
                                     registrar_auditoria(nombre_efectivo, "Envío de Enlace", f"ID: {id_sel_env}")
                                     str_lit.cache_data.clear(); str_lit.rerun()
                                 else: str_lit.error("No se encontró la columna 'Enlace Asistencia'.")
                         except Exception as e: str_lit.error(f"Error: {e}")
 
-    elif seccion_adm == "Asistencias":
+    elif seccion_adm == "📊 Asistencias":
         str_lit.subheader("Listado y Descarga de Asistencias")
         if not df_asist.empty and COL_ID_SERV in df_asist.columns and not data.empty:
             df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
@@ -2625,9 +2557,9 @@ def vista_admin():
 
                 c_as1, c_as2 = str_lit.columns(2)
                 with c_as1:
-                    busqueda_asist = str_lit.text_input("Buscar evento por nombre:", key="busq_asist")
+                    busqueda_asist = str_lit.text_input("🔍 Buscar evento por nombre:", key="busq_asist")
                 with c_as2:
-                    rango_fecha_asist = str_lit.date_input("Filtrar por fecha (o rango):", value=[], key="rango_asist")
+                    rango_fecha_asist = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_asist")
 
                 df_mostrar = filtrar_por_rango_fecha(df_mostrar, COL_FECHA, rango_fecha_asist)
                 if busqueda_asist:
@@ -2650,7 +2582,7 @@ def vista_admin():
                     c_btn_pdf, c_btn_marcar = str_lit.columns(2)
                     
                     with c_btn_pdf:
-                        if str_lit.button("Generar Reporte Web (HTML)"):
+                        if str_lit.button("📄 Generar Reporte Web (HTML)"):
                             with str_lit.spinner("Generando reporte..."):
                                 html_content = generar_reporte_html(
                                     df_filtrado_evento, id_sel_asist, str(row_serv_asist.get(COL_TIPO_EV, "")), 
@@ -2663,30 +2595,30 @@ def vista_admin():
                                 nombre_archivo = f"Asistencia_{nombre_ev}_{fec_sel.replace('/','-')}.html"
                                 
                                 str_lit.download_button(
-                                    label=f"Descargar {nombre_archivo}", data=html_content, file_name=nombre_archivo,
-                                    mime="text/html", help="Descargá este archivo para enviarlo o imprimirlo."
+                                    label=f"📥 Descargar {nombre_archivo}", data=html_content, file_name=nombre_archivo,
+                                    mime="text/html", help="Descargá este archivo y envialo por WhatsApp."
                                 )
 
                     if puede_mod_asist:
                         with c_btn_marcar:
                             if not str(row_serv_asist.get(COL_ESTADO_ASIST, "")).startswith("🟢"):
-                                if str_lit.button("Marcar Asistencia como Enviada"):
+                                if str_lit.button("✅ Marcar Asistencia como Enviada"):
                                     with str_lit.spinner("Actualizando..."):
                                         res = _post_apps_script({"action": "marcar_asistencia_enviada", "id_servicio": id_sel_asist})
                                         if res.get("status") == "success":
-                                            str_lit.success("Planilla marcada como enviada.")
+                                            str_lit.success("¡Planilla marcada como enviada!")
                                             registrar_auditoria(nombre_efectivo, "Envío de Asistencia", f"ID: {id_sel_asist}")
                                             str_lit.cache_data.clear(); str_lit.rerun()
                                         else: str_lit.error(f"Error: {res.get('message')}")
                             else:
-                                str_lit.success("Esta planilla ya fue marcada como enviada.")
+                                str_lit.success("✅ Esta planilla ya fue marcada como enviada.")
             else:
                 str_lit.info("No hay registros de asistencia para esta Regional.")
         else:
             str_lit.info("Aún no hay registros de asistencia.")
 
-    elif super_admin and seccion_adm == "Tarifas":
-        str_lit.subheader("Configuración Centralizada de Tarifas y Combustible")
+    elif super_admin and seccion_adm == "💲 Tarifas":
+        str_lit.subheader("💲 Configuración Centralizada de Tarifas y Combustible")
         str_lit.caption("Los valores se almacenan en la hoja 'Config' y aplican de inmediato a las nuevas cargas.")
         tarifas_act = cargar_parametros_tarifas()
         with str_lit.form("form_tarifas_config"):
@@ -2697,17 +2629,17 @@ def vista_admin():
                 nuevo_sub = str_lit.number_input("Valor Módulo Subalterno ($ / 4h)", min_value=0.0, step=500.0, value=float(tarifas_act["precio_sub"]), format="%.2f")
             with c_t3:
                 nuevo_comb = str_lit.number_input("Valor Sugerido Infinia Diesel ($ / L)", min_value=0.0, step=10.0, value=float(tarifas_act["precio_combustible"]), format="%.2f")
-            guardar_t = str_lit.form_submit_button("Guardar Tarifas")
+            guardar_t = str_lit.form_submit_button("💾 Guardar Tarifas en Config")
         if guardar_t:
             if guardar_parametros_tarifas(nuevo_jefe, nuevo_sub, nuevo_comb):
                 registrar_auditoria(nombre_efectivo, "Actualización de Tarifas", f"Jefe: ${nuevo_jefe:,.2f} | Sub: ${nuevo_sub:,.2f} | Comb: ${nuevo_comb:,.2f}")
-                str_lit.success("Tarifas actualizadas correctamente.")
+                str_lit.success("¡Tarifas actualizadas correctamente!")
                 str_lit.rerun()
             else:
                 str_lit.error("No se pudieron guardar las tarifas en la hoja Config.")
 
-    elif super_admin and seccion_adm == "Auditoría":
-        str_lit.subheader("Registro de Auditoría del Sistema")
+    elif super_admin and seccion_adm == "📋 Auditoría":
+        str_lit.subheader("📋 Registro de Auditoría del Sistema")
         df_aud = cargar_auditoria_df()
         if df_aud.empty:
             str_lit.info("No hay registros en la hoja Auditoría todavía.")
@@ -2728,15 +2660,15 @@ def vista_admin():
                 df_aud_v = df_aud_v[mask_a]
             str_lit.dataframe(df_aud_v, use_container_width=True)
 
-    elif super_admin and seccion_adm == "Mantenimiento":
-        str_lit.subheader("Depuración y Archivado Mensual")
-        str_lit.warning("Esta acción moverá los registros actuales a una solapa histórica.")
+    elif super_admin and seccion_adm == "🧹 Mantenimiento":
+        str_lit.subheader("🧹 Depuración y Archivado Mensual")
+        str_lit.warning("Esta acción moverá los registros a una solapa histórica.")
         periodo_inp = str_lit.text_input("Periodo del Histórico", value=datetime.date.today().strftime("%Y_%m"))
-        if str_lit.button("Ejecutar Limpieza Mensual"):
+        if str_lit.button("⚠️ Ejecutar Limpieza Mensual"):
             with str_lit.spinner("Depurando..."):
                 res = _post_apps_script({"action": "depurar_mes", "periodo": periodo_inp})
                 if res.get("status") == "success":
-                    str_lit.success(f"Migrado a Historico_Asistencia_{periodo_inp}.")
+                    str_lit.success(f"¡Migrado a Historico_Asistencia_{periodo_inp}!")
                     registrar_auditoria(nombre_efectivo, "Depuración", f"Periodo: {periodo_inp}")
                     str_lit.cache_data.clear()
                 else: str_lit.error(f"Error: {res.get('message')}")
@@ -2749,8 +2681,8 @@ if str_lit.session_state.get("cambio_clave_requerido", False):
 elif not str_lit.session_state.autenticado:
     login()
 elif modo_mantenimiento_activo and not es_super_admin():
-    str_lit.markdown("""<div style="text-align: center; padding: 4rem 2rem;"><h2>Sitio en Mantenimiento</h2><p style="font-size: 1.05rem; color: #475569;">Por favor intente nuevamente en unos momentos.</p></div>""", unsafe_allow_html=True)
-    if str_lit.button("Cerrar Sesión"): cerrar_sesion_completa()
+    str_lit.markdown("""<div style="text-align: center; padding: 4rem 2rem;"><h1>🛠️ SITIO EN MANTENIMIENTO</h1><p style="font-size: 1.2rem; color: #555;">Por favor intente nuevamente en unos momentos.</p></div>""", unsafe_allow_html=True)
+    if str_lit.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
 elif str_lit.session_state.rol == "Administrador":
     vista_admin()
 elif str_lit.session_state.rol in ("Observador", "Central"):
