@@ -6,3 +6,4 @@ requests
 fpdf2
 Pillow
 openpyxl
+qrcode[pil]
