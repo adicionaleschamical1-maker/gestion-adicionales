@@ -850,7 +850,6 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     id_actual = str(row.get(COL_ID_SERV, '')).strip()
     id_base = re.sub(r'_D\d+$', '', id_actual)
 
-    # Detectar si hay múltiples jornadas hermanas (_D1, _D2, etc.)
     filas_evento = [row]
     if df_todos is not None and not df_todos.empty and COL_ID_SERV in df_todos.columns and "_D" in id_actual:
         hermanos = df_todos[df_todos[COL_ID_SERV].astype(str).str.strip().str.startswith(id_base + "_D")]
@@ -880,11 +879,28 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         pdf.set_text_color(255, 255, 255); pdf.cell(190, 6, f"  {titulo}", 1, 1, 'L', True)
         pdf.set_text_color(0, 0, 0)
 
+    def _montos_reales_fila(r_fila):
+        desg = _obtener_desglose_economico(r_fila)
+        m_adic_col = _parsear_monto(r_fila.get('Monto Adicionales', 0), 0.0)
+        m_comb_col = _parsear_monto(r_fila.get('Monto Combustible', 0), 0.0)
+        m_tot_col = _parsear_monto(r_fila.get('Monto Total', 0), 0.0)
+        if m_adic_col > 0:
+            adic = m_adic_col
+            comb = m_comb_col
+        elif m_tot_col > 0:
+            comb = m_comb_col
+            adic = max(0.0, m_tot_col - comb)
+        else:
+            adic = desg['adicionales']
+            comb = desg['combustible']
+        return adic, comb, adic + comb
+
     seccion_titulo("1. DATOS GENERALES DEL EVENTO")
     fechas_unidas = " y ".join(dict.fromkeys(str(r.get(COL_FECHA, '')).strip() for r in filas_evento if str(r.get(COL_FECHA, '')).strip()))
+    horarios_unidos = " / ".join(dict.fromkeys(str(r.get(COL_HORARIO, '')).strip() for r in filas_evento if str(r.get(COL_HORARIO, '')).strip()))
     eventos_unidos = " / ".join(dict.fromkeys(str(r.get(COL_TIPO_EV, '')).strip() for r in filas_evento if str(r.get(COL_TIPO_EV, '')).strip()))
     fila_tabla("Regional", str(row.get(COL_REGIONAL, '')), "Dependencia", str(row.get(COL_DEP, '')))
-    fila_tabla("Fecha(s)", fechas_unidas, "Horario", str(row.get(COL_HORARIO, '')))
+    fila_tabla("Fecha(s)", fechas_unidas, "Horario(s)", horarios_unidos)
     fila_completa("Tipo de Evento", eventos_unidos)
     fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
     fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
@@ -892,18 +908,30 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     seccion_titulo("2. RECURSOS HUMANOS (MÓDULOS ASIGNADOS)")
     total_adic_evento = 0.0
     total_comb_evento = 0.0
-    cant_mov = int(_parsear_monto(row.get('Cant Moviles', 0), 0))
-    km_mov = _parsear_monto(row.get('Km Movil', 0), 0.0)
-    litros_comb = _parsear_monto(row.get('Litros Combustible', 0), 0.0)
+    total_moviles_ev = 0
+    total_km_ev = 0.0
+    total_litros_ev = 0.0
+    max_mod_ev = 1
 
     for idx_dia, r_dia in enumerate(filas_evento, start=1):
-        desg_d = _obtener_desglose_economico(r_dia)
-        total_adic_evento += desg_d['adicionales']
-        total_comb_evento += desg_d['combustible']
+        adic_d, comb_d, _ = _montos_reales_fila(r_dia)
+        total_adic_evento += adic_d
+        total_comb_evento += comb_d
+        total_moviles_ev += int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
+        total_km_ev += _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
+        total_litros_ev += _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
+        try:
+            max_mod_ev = max(max_mod_ev, int(float(r_dia.get('Módulos', 1) or 1)))
+        except Exception:
+            pass
 
         if es_multidia:
             pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(226, 232, 240)
-            pdf.cell(190, 6, f" JORNADA {idx_dia} ({r_dia.get(COL_FECHA, '')} - {r_dia.get(COL_ID_SERV, '')}) | Subtotal Día: ${desg_d['adicionales']:,.2f}", 1, 1, 'L', True)
+            pdf.cell(
+                190, 6,
+                f" DÍA {idx_dia}: {r_dia.get(COL_FECHA, '')} ({r_dia.get(COL_HORARIO, '')}) - {r_dia.get(COL_ID_SERV, '')} | Adicionales: ${adic_d:,.2f}",
+                1, 1, 'L', True
+            )
 
         js_simple = int(float(r_dia.get('Jefes Simples', 0) or 0))
         subs_simple = int(float(r_dia.get('Subalternos Simples', 0) or 0))
@@ -925,11 +953,27 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         if js_simple > 0 or subs_simple > 0:
             pdf.cell(65, 6, " Simple (4h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_simple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_simple}", 1, 1, 'L')
 
-    fila_tabla("Módulos (Max)", str(row.get('Módulos', 1)), "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
+    fila_tabla("Módulos (Max)", str(max_mod_ev), "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
 
     seccion_titulo("3. RECURSOS LOGÍSTICOS (UNIDAD MÓVIL Y COMBUSTIBLE)")
-    fila_tabla("Móviles Asignados", f"{cant_mov}", "Recorrido (ida y vuelta)", f"{km_mov:.1f} km")
-    fila_tabla("Consumo (1L / 5km)", f"{litros_comb:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+    if es_multidia:
+        for idx_dia, r_dia in enumerate(filas_evento, start=1):
+            _, comb_d, _ = _montos_reales_fila(r_dia)
+            mov_d = int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
+            km_d = _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
+            lit_d = _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
+            fila_tabla(
+                f"Día {idx_dia} ({r_dia.get(COL_FECHA, '')})",
+                f"{mov_d} móvil(es) | {km_d:.1f} km",
+                f"Consumo: {lit_d:.2f} L",
+                f"${comb_d:,.2f}",
+            )
+    else:
+        fila_tabla("Móviles Asignados", f"{total_moviles_ev}", "Recorrido (ida y vuelta)", f"{total_km_ev:.1f} km")
+        fila_tabla("Consumo (1L / 5km)", f"{total_litros_ev:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+
+    if es_multidia:
+        fila_tabla("Total Móviles / Km", f"{total_moviles_ev} mov. | {total_km_ev:.1f} km", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
 
     pdf.ln(2)
     pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(232, 245, 233)
@@ -1882,110 +1926,144 @@ def vista_colaborador():
                         ubicacion_predio = str_lit.text_input("Ubicación / Predio", key=f"ubi_{counter}")
 
                     if ubicacion_predio.strip():
-                        col_h1, col_h2 = str_lit.columns(2)
-                        with col_h1: hora_inicio = str_lit.time_input("Hora Inicio", value=datetime.time(15, 0), key=f"h_ini_{counter}")
-                        with col_h2: hora_fin = str_lit.time_input("Hora Fin", value=datetime.time(19, 0), key=f"h_fin_{counter}")
-                        
-                        _, max_modulos = calcular_monto_y_modulos(hora_inicio, hora_fin)
-                        
                         if cant_dias == 2:
-                            str_lit.markdown("---"); str_lit.markdown("### Distribución Día 1")
-                            jefes_d1, subs_d1 = _render_modulos(max_modulos, counter, dia_num=1)
-                            str_lit.markdown("---"); str_lit.markdown("### Distribución Día 2")
-                            jefes_d2, subs_d2 = _render_modulos(max_modulos, counter, dia_num=2)
-                            
-                            monto_d1 = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
-                            monto_d2 = calcular_monto_total(jefes_d2, subs_d2, tarifas["precio_jefe"], tarifas["precio_sub"])
+                            str_lit.markdown("---")
+                            str_lit.markdown(f"### 📅 Jornada 1 — {fec_inicio.strftime('%d/%m/%Y')} ({tipo_evento_d1})")
+                            col_h1_d1, col_h2_d1 = str_lit.columns(2)
+                            with col_h1_d1: hora_ini_d1 = str_lit.time_input("Hora Inicio (Día 1)", value=datetime.time(15, 0), key=f"h_ini_d1_{counter}")
+                            with col_h2_d1: hora_fin_d1 = str_lit.time_input("Hora Fin (Día 1)", value=datetime.time(19, 0), key=f"h_fin_d1_{counter}")
+                            _, max_mod_d1 = calcular_monto_y_modulos(hora_ini_d1, hora_fin_d1)
+                            jefes_d1, subs_d1 = _render_modulos(max_mod_d1, counter, dia_num=1)
+                            res_comb_d1 = _render_asignacion_recursos(f"{counter}_d1", km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
+
+                            str_lit.markdown("---")
+                            str_lit.markdown(f"### 📅 Jornada 2 — {fec_fin.strftime('%d/%m/%Y')} ({tipo_evento_d2})")
+                            col_h1_d2, col_h2_d2 = str_lit.columns(2)
+                            with col_h1_d2: hora_ini_d2 = str_lit.time_input("Hora Inicio (Día 2)", value=datetime.time(15, 0), key=f"h_ini_d2_{counter}")
+                            with col_h2_d2: hora_fin_d2 = str_lit.time_input("Hora Fin (Día 2)", value=datetime.time(19, 0), key=f"h_fin_d2_{counter}")
+                            _, max_mod_d2 = calcular_monto_y_modulos(hora_ini_d2, hora_fin_d2)
+                            jefes_d2, subs_d2 = _render_modulos(max_mod_d2, counter, dia_num=2)
+                            res_comb_d2 = _render_asignacion_recursos(f"{counter}_d2", km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
+
+                            monto_adic_d1 = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
+                            monto_adic_d2 = calcular_monto_total(jefes_d2, subs_d2, tarifas["precio_jefe"], tarifas["precio_sub"])
+                            monto_comb_d1 = res_comb_d1["monto_combustible"]
+                            monto_comb_d2 = res_comb_d2["monto_combustible"]
+                            sub_tot_d1 = monto_adic_d1 + monto_comb_d1
+                            sub_tot_d2 = monto_adic_d2 + monto_comb_d2
+
                             total_jefes = sum(jefes_d1) + sum(jefes_d2)
                             total_subalternos = sum(subs_d1) + sum(subs_d2)
-                            monto_adicionales = monto_d1 + monto_d2
-                            
-                            js_simple = jefes_d1[0] + jefes_d2[0]; subs_simple = subs_d1[0] + subs_d2[0]
-                            js_doble = jefes_d1[1] + jefes_d2[1]; subs_doble = subs_d1[1] + subs_d2[1]
-                            js_triple = jefes_d1[2] + jefes_d2[2]; subs_triple = subs_d1[2] + subs_d2[2]
+                            monto_adicionales = monto_adic_d1 + monto_adic_d2
+                            monto_combustible = monto_comb_d1 + monto_comb_d2
+                            monto_total = sub_tot_d1 + sub_tot_d2
+                            total_moviles = res_comb_d1["cant_moviles"] + res_comb_d2["cant_moviles"]
+                            total_km = res_comb_d1["km_recorridos"] + res_comb_d2["km_recorridos"]
+                            total_litros = res_comb_d1["litros_totales"] + res_comb_d2["litros_totales"]
 
-                            res_combustible = _render_asignacion_recursos(counter, km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
-                            monto_combustible = res_combustible["monto_combustible"]
-                            monto_total = monto_adicionales + monto_combustible
+                            horario_d1_str = f"{hora_ini_d1.strftime('%H:%M')} a {hora_fin_d1.strftime('%H:%M')}"
+                            horario_d2_str = f"{hora_ini_d2.strftime('%H:%M')} a {hora_fin_d2.strftime('%H:%M')}"
 
                             html_monto = f"""
                                 <div class="monto-box">
-                                    <div style="font-size: 0.72rem; color: #64748b; font-weight: 600; margin-bottom: 6px;">TOTALES ESTIMADOS</div>
+                                    <div style="font-size: 0.72rem; color: #64748b; font-weight: 600; margin-bottom: 6px;">RESUMEN ECONÓMICO UNIFICADO (PAGO ÚNICO)</div>
                                     <div style="display: flex; justify-content: space-around; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">
-                                        <div><div style="font-size: 0.7rem; color: #64748b;">Día 1</div><div style="font-size: 0.95rem; font-weight: 700; color: #1e7e34;">${monto_d1:,.2f}</div></div>
-                                        <div><div style="font-size: 0.7rem; color: #64748b;">Día 2</div><div style="font-size: 0.95rem; font-weight: 700; color: #1e7e34;">${monto_d2:,.2f}</div></div>
+                                        <div>
+                                            <div style="font-size: 0.72rem; color: #64748b;">Día 1 ({fec_inicio.strftime('%d/%m')})</div>
+                                            <div style="font-size: 0.95rem; font-weight: 700; color: #1e7e34;">${sub_tot_d1:,.2f}</div>
+                                            <div style="font-size: 0.68rem; color: #64748b;">{sum(jefes_d1)}J + {sum(subs_d1)}S | {res_comb_d1['cant_moviles']} mov.</div>
+                                        </div>
+                                        <div>
+                                            <div style="font-size: 0.72rem; color: #64748b;">Día 2 ({fec_fin.strftime('%d/%m')})</div>
+                                            <div style="font-size: 0.95rem; font-weight: 700; color: #1e7e34;">${sub_tot_d2:,.2f}</div>
+                                            <div style="font-size: 0.68rem; color: #64748b;">{sum(jefes_d2)}J + {sum(subs_d2)}S | {res_comb_d2['cant_moviles']} mov.</div>
+                                        </div>
                                     </div>
-                                    <div style="font-size: 0.85rem; color: #1e293b; font-weight: 600;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
-                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 600;">⛽ Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #1e293b; font-weight: 600;">Subtotal Adicionales (2 días): ${monto_adicionales:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 600;">⛽ Combustible Total ({total_litros:.2f} L): ${monto_combustible:,.2f}</div>
                                     <div style="font-size: 1.25rem; font-weight: 700; color: #14532d; margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {res_combustible['cant_moviles']}</div>
+                                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">Total Efectivos: {total_jefes} Jefes y {total_subalternos} Subalternos | Móviles: {total_moviles}</div>
                                 </div>
                             """
+                            detalle_preview = (
+                                f"- <b>Día 1 ({fec_inicio.strftime('%d/%m/%Y')} · {horario_d1_str}):</b> {sum(jefes_d1)} Jefe(s), {sum(subs_d1)} Subalt., {res_comb_d1['cant_moviles']} Móvil(es) — <b>${sub_tot_d1:,.2f}</b><br>"
+                                f"- <b>Día 2 ({fec_fin.strftime('%d/%m/%Y')} · {horario_d2_str}):</b> {sum(jefes_d2)} Jefe(s), {sum(subs_d2)} Subalt., {res_comb_d2['cant_moviles']} Móvil(es) — <b>${sub_tot_d2:,.2f}</b><br>"
+                            )
                         else:
-                            jefes_d1, subs_d1 = _render_modulos(max_modulos, counter, dia_num=1)
-                            total_jefes = sum(jefes_d1); total_subalternos = sum(subs_d1)
-                            monto_adicionales = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
-                            js_simple, subs_simple = jefes_d1[0], subs_d1[0]
-                            js_doble, subs_doble = jefes_d1[1], subs_d1[1]
-                            js_triple, subs_triple = jefes_d1[2], subs_d1[2]
+                            col_h1, col_h2 = str_lit.columns(2)
+                            with col_h1: hora_inicio = str_lit.time_input("Hora Inicio", value=datetime.time(15, 0), key=f"h_ini_{counter}")
+                            with col_h2: hora_fin = str_lit.time_input("Hora Fin", value=datetime.time(19, 0), key=f"h_fin_{counter}")
+                            _, max_mod_d1 = calcular_monto_y_modulos(hora_inicio, hora_fin)
+                            jefes_d1, subs_d1 = _render_modulos(max_mod_d1, counter, dia_num=1)
+                            res_comb_d1 = _render_asignacion_recursos(counter, km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
 
-                            res_combustible = _render_asignacion_recursos(counter, km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
-                            monto_combustible = res_combustible["monto_combustible"]
+                            monto_adic_d1 = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
+                            monto_comb_d1 = res_comb_d1["monto_combustible"]
+                            total_jefes = sum(jefes_d1); total_subalternos = sum(subs_d1)
+                            monto_adicionales = monto_adic_d1
+                            monto_combustible = monto_comb_d1
                             monto_total = monto_adicionales + monto_combustible
-                            
+                            total_moviles = res_comb_d1["cant_moviles"]
+                            total_km = res_comb_d1["km_recorridos"]
+                            total_litros = res_comb_d1["litros_totales"]
+                            horario_d1_str = f"{hora_inicio.strftime('%H:%M')} a {hora_fin.strftime('%H:%M')}"
+
                             html_monto = f"""
                                 <div class="monto-box">
                                     <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">TOTAL ESTIMADO</div>
                                     <div style="font-size: 0.85rem; color: #1e293b; font-weight: 600; margin-top: 4px;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
-                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 600;">⛽ Combustible Móvil ({res_combustible['litros_totales']:.2f} L): ${monto_combustible:,.2f}</div>
+                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 600;">⛽ Combustible Móvil ({total_litros:.2f} L): ${monto_combustible:,.2f}</div>
                                     <div class="monto-total" style="margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {res_combustible['cant_moviles']}</div>
+                                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {total_moviles}</div>
                                 </div>
                             """
-                        
+                            detalle_preview = (
+                                f"- <b>Fecha y Horario:</b> {fec_inicio.strftime('%d/%m/%Y')} ({horario_d1_str})<br>"
+                                f"- <b>Recursos Humanos:</b> {total_jefes} Jefe(s) y {total_subalternos} Subalterno(s) — <b>${monto_adicionales:,.2f}</b><br>"
+                                f"- <b>Recursos Logísticos:</b> {total_moviles} Móvil(es) · {total_km:.1f} km · {total_litros:.2f} L — <b>${monto_combustible:,.2f}</b><br>"
+                            )
+
                         str_lit.markdown(html_monto, unsafe_allow_html=True)
 
-                        fechas_resumen = (
-                            f"{fec_inicio.strftime('%d/%m/%Y')}"
-                            if cant_dias == 1
-                            else f"{fec_inicio.strftime('%d/%m/%Y')} y {fec_fin.strftime('%d/%m/%Y')}"
-                        )
                         str_lit.markdown(
                             f"""
                             <div class="preview-box">
                                 <div style="font-weight: 700; color: #92400e; margin-bottom: 4px;">📋 Resumen previo al envío</div>
-                                • <b>Evento:</b> {tipo_evento} | <b>Predio:</b> {ubicacion_predio}<br>
-                                • <b>Fecha(s):</b> {fechas_resumen} ({hora_inicio.strftime('%H:%M')} a {hora_fin.strftime('%H:%M')})<br>
-                                • <b>Recursos Humanos:</b> {total_jefes} Jefe(s) y {total_subalternos} Subalterno(s) — <b>${monto_adicionales:,.2f}</b><br>
-                                • <b>Recursos Logísticos:</b> {res_combustible['cant_moviles']} Móvil(es) · {res_combustible['km_recorridos']:.1f} km (ida y vuelta) · {res_combustible['litros_totales']:.2f} L — <b>${monto_combustible:,.2f}</b><br>
-                                • <b>Total a Facturar:</b> <b>${monto_total:,.2f}</b> ({pagado_por})
+- <b>Evento:</b> {tipo_evento} | <b>Predio:</b> {ubicacion_predio}<br>
+{detalle_preview}
+- <b>Total a Facturar (Comprobante Único):</b> <b>${monto_total:,.2f}</b> ({pagado_por})
                             </div>
                             """,
                             unsafe_allow_html=True,
                         )
-                        
+
                         with str_lit.form(f"form_envio_{counter}"):
-                            file_comp = str_lit.file_uploader("Comprobante de Pago (Obligatorio)", type=["png", "jpg", "jpeg", "pdf"], key=f"comp_{counter}")
+                            file_comp = str_lit.file_uploader("Comprobante de Pago Único (Obligatorio)", type=["png", "jpg", "jpeg", "pdf"], key=f"comp_{counter}")
                             file_hab = str_lit.file_uploader("Habilitación Municipal (Opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"hab_{counter}")
                             file_cont = str_lit.file_uploader("Contrato (Opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"cont_{counter}")
                             submitted = str_lit.form_submit_button("🚀 Enviar Solicitud Definitiva")
 
                         if submitted:
                             df_actual = cargar_servicios_df()
-                            horario_str_val = f"{hora_inicio.strftime('%H:%M')} a {hora_fin.strftime('%H:%M')}"
                             dup_id = existe_servicio_duplicado(
                                 df_actual,
                                 dep_a_cargar,
                                 fec_inicio.strftime('%d/%m/%Y'),
-                                horario_str_val,
+                                horario_d1_str,
                                 ubicacion_predio,
                             )
 
+                            err_comb_d1 = res_comb_d1["cant_moviles"] > 0 and (res_comb_d1["km_recorridos"] <= 0 or res_comb_d1["precio_litro"] <= 0)
+                            err_comb_d2 = cant_dias == 2 and res_comb_d2["cant_moviles"] > 0 and (res_comb_d2["km_recorridos"] <= 0 or res_comb_d2["precio_litro"] <= 0)
+
                             if not str(dep_a_cargar).strip(): str_lit.error("Debe indicar la Dependencia.")
                             elif dup_id:
-                                str_lit.error(f"Ya existe un servicio activo ({dup_id}) cargado para {dep_a_cargar} el {fec_inicio.strftime('%d/%m/%Y')} en {ubicacion_predio} ({horario_str_val}). Revisá el Historial antes de volver a enviarlo.")
-                            elif total_jefes == 0 and total_subalternos == 0: str_lit.error("Asigne al menos un efectivo.")
-                            elif res_combustible["cant_moviles"] > 0 and (res_combustible["km_recorridos"] <= 0 or res_combustible["precio_litro"] <= 0):
+                                str_lit.error(f"Ya existe un servicio activo ({dup_id}) cargado para {dep_a_cargar} el {fec_inicio.strftime('%d/%m/%Y')} en {ubicacion_predio} ({horario_d1_str}). Revisá el Historial antes de volver a enviarlo.")
+                            elif (sum(jefes_d1) + sum(subs_d1)) == 0:
+                                str_lit.error("Asigne al menos un efectivo para el Día 1.")
+                            elif cant_dias == 2 and (sum(jefes_d2) + sum(subs_d2)) == 0:
+                                str_lit.error("Asigne al menos un efectivo para el Día 2.")
+                            elif err_comb_d1 or err_comb_d2:
                                 str_lit.error("Complete la distancia total (ida y vuelta) en km y el valor por litro de Infinia Diesel para los móviles asignados.")
                             elif not file_comp: str_lit.error("Debe subir el Comprobante de Pago.")
                             elif not validar_cuil(cuil_pagado_por): str_lit.error("El CUIL / CUIT es inválido.")
@@ -1996,8 +2074,8 @@ def vista_colaborador():
                                     if not es_mismo_pagador:
                                         if df_pags.empty or df_pags[df_pags["dni"].astype(str).str.strip() == dni_pagador.strip()].empty:
                                             abrir_hoja("Pagadores", ["dni", "nombre", "cuil"]).append_row([dni_pagador.strip(), nombre_pagador.strip(), cuil_pagado_por.strip()])
-                                    if res_combustible["km_recorridos"] > 0:
-                                        guardar_predio_frecuente(regional_usuario, dep_a_cargar, ubicacion_predio, res_combustible["km_recorridos"])
+                                    if res_comb_d1["km_recorridos"] > 0:
+                                        guardar_predio_frecuente(regional_usuario, dep_a_cargar, ubicacion_predio, res_comb_d1["km_recorridos"])
                                     str_lit.cache_data.clear()
                                 except Exception as e: logger.error(f"Error memoria: {e}")
 
@@ -2009,10 +2087,11 @@ def vista_colaborador():
                                 ext_ct, type_ct = _extension_y_tipo_envio(file_cont) if file_cont else ("", "")
                                 b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
 
-                                def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, jefes_dia, subs_dia, monto_adic_dia, monto_comb_dia):
+                                def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, horario_dia, max_mod_dia, jefes_dia, subs_dia, res_comb_dia, monto_adic_dia):
                                     t_jefes_dia = sum(jefes_dia)
                                     t_subs_dia = sum(subs_dia)
-                                    m_tot_dia = monto_adic_dia + monto_comb_dia
+                                    m_comb_dia = res_comb_dia["monto_combustible"]
+                                    m_tot_dia = monto_adic_dia + m_comb_dia
                                     payload = {
                                         "action": "crear_servicio",
                                         "id_servicio": id_para_enviar,
@@ -2022,16 +2101,16 @@ def vista_colaborador():
                                         "tipo_evento": tipo_para_enviar,
                                         "organizador": f"{nombre_organizador} (DNI: {dni_organizador})",
                                         "ubicacion": str(ubicacion_predio),
-                                        "horario": horario_str_val,
+                                        "horario": horario_dia,
                                         "cant_jefes": int(t_jefes_dia),
                                         "cant_subalternos": int(t_subs_dia),
-                                        "modulos": int(max_modulos),
-                                        "cant_moviles": int(res_combustible["cant_moviles"]),
-                                        "km_movil": float(res_combustible["km_recorridos"]),
-                                        "precio_litro_combustible": float(res_combustible["precio_litro"]),
-                                        "litros_combustible": float(round(res_combustible["litros_totales"], 2)),
+                                        "modulos": int(max_mod_dia),
+                                        "cant_moviles": int(res_comb_dia["cant_moviles"]),
+                                        "km_movil": float(res_comb_dia["km_recorridos"]),
+                                        "precio_litro_combustible": float(res_comb_dia["precio_litro"]),
+                                        "litros_combustible": float(round(res_comb_dia["litros_totales"], 2)),
                                         "monto_adicionales": float(monto_adic_dia),
-                                        "monto_combustible": float(round(monto_comb_dia, 2)),
+                                        "monto_combustible": float(round(m_comb_dia, 2)),
                                         "monto_total": float(round(m_tot_dia, 2)),
                                         "jefes_simples": int(jefes_dia[0]),
                                         "subalternos_simples": int(subs_dia[0]),
@@ -2058,15 +2137,15 @@ def vista_colaborador():
                                     ids_creados = []
                                     if cant_dias == 2:
                                         id_d1 = f"{base_id}_D1"; id_d2 = f"{base_id}_D2"
-                                        res1 = enviar_payload(id_d1, fec_inicio.strftime('%d/%m/%Y'), tipo_evento_d1, jefes_d1, subs_d1, monto_d1, monto_combustible)
-                                        res2 = enviar_payload(id_d2, fec_fin.strftime('%d/%m/%Y'), tipo_evento_d2, jefes_d2, subs_d2, monto_d2, 0.0)
+                                        res1 = enviar_payload(id_d1, fec_inicio.strftime('%d/%m/%Y'), tipo_evento_d1, horario_d1_str, max_mod_d1, jefes_d1, subs_d1, res_comb_d1, monto_adic_d1)
+                                        res2 = enviar_payload(id_d2, fec_fin.strftime('%d/%m/%Y'), tipo_evento_d2, horario_d2_str, max_mod_d2, jefes_d2, subs_d2, res_comb_d2, monto_adic_d2)
                                         if res1.get("status") == "success" and res2.get("status") == "success":
-                                            str_lit.success(f"🎉 ¡Solicitudes enviadas! (IDs: {id_d1} y {id_d2})")
+                                            str_lit.success(f"🎉 ¡Solicitudes enviadas! (IDs: {id_d1} y {id_d2} — Total Unificado: ${monto_total:,.2f})")
                                             ids_creados = [id_d1, id_d2]
                                         else:
                                             str_lit.error("Hubo un error al guardar uno de los días.")
                                     else:
-                                        res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento, jefes_d1, subs_d1, monto_adicionales, monto_combustible)
+                                        res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento, horario_d1_str, max_mod_d1, jefes_d1, subs_d1, res_comb_d1, monto_adic_d1)
                                         if res.get("status") == "success":
                                             str_lit.success(f"🎉 ¡Solicitud enviada! (ID: {base_id})")
                                             ids_creados = [base_id]
