@@ -2063,36 +2063,23 @@ def vista_colaborador():
                                         if res1.get("status") == "success" and res2.get("status") == "success":
                                             str_lit.success(f"🎉 ¡Solicitudes enviadas! (IDs: {id_d1} y {id_d2})")
                                             ids_creados = [id_d1, id_d2]
-                                        else: str_lit.error("Hubo un error al guardar uno de los días.")
+                                        else:
+                                            str_lit.error("Hubo un error al guardar uno de los días.")
                                     else:
                                         res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento, jefes_d1, subs_d1, monto_adicionales, monto_combustible)
                                         if res.get("status") == "success":
                                             str_lit.success(f"🎉 ¡Solicitud enviada! (ID: {base_id})")
                                             ids_creados = [base_id]
-                                        else: str_lit.error(f"Error: {res.get('message')}")
-                                    else:
-                                        res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento)
-                                        if res.get("status") == "success":
-                                            str_lit.success(f"🎉 ¡Solicitud enviada! (ID: {base_id})")
-                                            ids_creados = [base_id]
-                                        else: str_lit.error(f"Error: {res.get('message')}")
+                                        else:
+                                            str_lit.error(f"Error: {res.get('message')}")
 
                                     if ids_creados:
                                         registrar_auditoria(nombre_efectivo, "Carga de Servicio", f"IDs: {', '.join(ids_creados)}")
                                         if str_lit.button("➕ Cargar otro servicio"):
                                             str_lit.session_state[f"fecha_elegida_{counter}"] = False
                                             str_lit.session_state.form_counter += 1
-                                            str_lit.cache_data.clear(); str_lit.rerun()
-
-    data = cargar_servicios_df()
-    if not data.empty:
-        df_propio = data.copy()
-        if COL_REGIONAL in df_propio.columns and regional_usuario:
-            df_propio = df_propio[df_propio[COL_REGIONAL].astype(str).str.strip() == regional_usuario]
-        if COL_DEP in df_propio.columns and dep_usuario.lower() not in ("", "regional", "todas"):
-            df_propio = df_propio[df_propio[COL_DEP].astype(str).str.strip() == dep_usuario]
-    else:
-        df_propio = pd.DataFrame()
+                                            str_lit.cache_data.clear()
+                                            str_lit.rerun()
 
     if seccion_col == "📲 Enlaces":
         str_lit.subheader("Enviar Enlace de Asistencia al Jefe a Cargo del Evento")
@@ -2142,7 +2129,7 @@ def vista_colaborador():
         else:
             str_lit.info("No hay servicios registrados para esta dependencia.")
 
- elif seccion_col == "⏳ Escaneos":
+    elif seccion_col == "⏳ Escaneos":
         str_lit.subheader("Servicios Pendientes de Planilla de Asistencia")
         if not df_propio.empty:
             col_a1 = next((c for c in df_propio.columns if "asistencia día 1" in str(c).lower() or "asistencia 1" in str(c).lower()), None)
@@ -2196,7 +2183,7 @@ def vista_colaborador():
         else:
             str_lit.info("No hay servicios registrados.")
 
- elif seccion_col == "📜 Historial":
+    elif seccion_col == "📜 Historial":
         str_lit.subheader("Historial General")
         if not df_propio.empty:
             rango_hist = str_lit.date_input("Filtrar historial por fecha (o rango):", value=[], key="rango_hist_col")
@@ -2586,7 +2573,7 @@ def vista_admin():
                     with c_pdf:
                         if str_lit.button("🖨️ Generar PDF con Constancias"):
                             with str_lit.spinner("Generando PDF..."):
-                                pdf_path = generar_pdf_servicio(row_data)
+                                pdf_path = generar_pdf_servicio(row_data, df_todos=data_total)
                                 with open(pdf_path, "rb") as f: pdf_bytes = f.read()
                                 os.unlink(pdf_path)
                                 
@@ -2820,3 +2807,14 @@ elif str_lit.session_state.rol in ("Observador", "Central"):
     vista_observador()
 else:
     vista_colaborador()
+    data = cargar_servicios_df()
+    if not data.empty:
+        df_propio = data.copy()
+        if COL_REGIONAL in df_propio.columns and regional_usuario:
+            df_propio = df_propio[df_propio[COL_REGIONAL].astype(str).str.strip() == regional_usuario]
+        if COL_DEP in df_propio.columns and dep_usuario.lower() not in ("", "regional", "todas"):
+            df_propio = df_propio[df_propio[COL_DEP].astype(str).str.strip() == dep_usuario]
+    else:
+        df_propio = pd.DataFrame()
+
+  
