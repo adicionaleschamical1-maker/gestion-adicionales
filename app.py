@@ -1985,7 +1985,10 @@ def vista_colaborador():
                                 ext_ct, type_ct = _extension_y_tipo_envio(file_cont) if file_cont else ("", "")
                                 b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
                                 
-                                def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar):
+              def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, jefes_dia, subs_dia, monto_adic_dia, monto_comb_dia):
+                                    t_jefes_dia = sum(jefes_dia)
+                                    t_subs_dia = sum(subs_dia)
+                                    m_tot_dia = monto_adic_dia + monto_comb_dia
                                     payload = {
                                         "action": "crear_servicio",
                                         "id_servicio": id_para_enviar,
@@ -1996,22 +1999,22 @@ def vista_colaborador():
                                         "organizador": f"{nombre_organizador} (DNI: {dni_organizador})",
                                         "ubicacion": str(ubicacion_predio),
                                         "horario": horario_str_val,
-                                        "cant_jefes": int(total_jefes),
-                                        "cant_subalternos": int(total_subalternos),
+                                        "cant_jefes": int(t_jefes_dia),
+                                        "cant_subalternos": int(t_subs_dia),
                                         "modulos": int(max_modulos),
                                         "cant_moviles": int(res_combustible["cant_moviles"]),
                                         "km_movil": float(res_combustible["km_recorridos"]),
                                         "precio_litro_combustible": float(res_combustible["precio_litro"]),
                                         "litros_combustible": float(round(res_combustible["litros_totales"], 2)),
-                                        "monto_adicionales": float(monto_adicionales),
-                                        "monto_combustible": float(round(monto_combustible, 2)),
-                                        "monto_total": float(round(monto_total, 2)),
-                                        "jefes_simples": int(js_simple),
-                                        "subalternos_simples": int(subs_simple),
-                                        "jefes_dobles": int(js_doble),
-                                        "subalternos_dobles": int(subs_doble),
-                                        "jefes_triples": int(js_triple),
-                                        "subalternos_triples": int(subs_triple),
+                                        "monto_adicionales": float(monto_adic_dia),
+                                        "monto_combustible": float(round(monto_comb_dia, 2)),
+                                        "monto_total": float(round(m_tot_dia, 2)),
+                                        "jefes_simples": int(jefes_dia[0]),
+                                        "subalternos_simples": int(subs_dia[0]),
+                                        "jefes_dobles": int(jefes_dia[1]),
+                                        "subalternos_dobles": int(subs_dia[1]),
+                                        "jefes_triples": int(jefes_dia[2]),
+                                        "subalternos_triples": int(subs_dia[2]),
                                         "pagado_por": str(pagado_por),
                                         "cuil_pagado_por": str(cuil_pagado_por),
                                         "estado_central": "🟡 Pendiente",
@@ -2031,12 +2034,18 @@ def vista_colaborador():
                                     ids_creados = []
                                     if cant_dias == 2:
                                         id_d1 = f"{base_id}_D1"; id_d2 = f"{base_id}_D2"
-                                        res1 = enviar_payload(id_d1, fec_inicio.strftime('%d/%m/%Y'), tipo_evento_d1)
-                                        res2 = enviar_payload(id_d2, fec_fin.strftime('%d/%m/%Y'), tipo_evento_d2)
+                                        res1 = enviar_payload(id_d1, fec_inicio.strftime('%d/%m/%Y'), tipo_evento_d1, jefes_d1, subs_d1, monto_d1, monto_combustible)
+                                        res2 = enviar_payload(id_d2, fec_fin.strftime('%d/%m/%Y'), tipo_evento_d2, jefes_d2, subs_d2, monto_d2, 0.0)
                                         if res1.get("status") == "success" and res2.get("status") == "success":
                                             str_lit.success(f"🎉 ¡Solicitudes enviadas! (IDs: {id_d1} y {id_d2})")
                                             ids_creados = [id_d1, id_d2]
                                         else: str_lit.error("Hubo un error al guardar uno de los días.")
+                                    else:
+                                        res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento, jefes_d1, subs_d1, monto_adicionales, monto_combustible)
+                                        if res.get("status") == "success":
+                                            str_lit.success(f"🎉 ¡Solicitud enviada! (ID: {base_id})")
+                                            ids_creados = [base_id]
+                                        else: str_lit.error(f"Error: {res.get('message')}")
                                     else:
                                         res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento)
                                         if res.get("status") == "success":
