@@ -2007,7 +2007,7 @@ def vista_colaborador():
                                 ext_h, type_h = _extension_y_tipo_envio(file_hab) if file_hab else ("", "")
                                 b64_h = preparar_archivo_base64(file_hab) if file_hab else ""
                                 ext_ct, type_ct = _extension_y_tipo_envio(file_cont) if file_cont else ("", "")
-                               b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
+                                b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
 
                                 def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, jefes_dia, subs_dia, monto_adic_dia, monto_comb_dia):
                                     t_jefes_dia = sum(jefes_dia)
