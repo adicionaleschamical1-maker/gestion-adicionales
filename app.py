@@ -2007,9 +2007,9 @@ def vista_colaborador():
                                 ext_h, type_h = _extension_y_tipo_envio(file_hab) if file_hab else ("", "")
                                 b64_h = preparar_archivo_base64(file_hab) if file_hab else ""
                                 ext_ct, type_ct = _extension_y_tipo_envio(file_cont) if file_cont else ("", "")
-                                b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
-                                
-              def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, jefes_dia, subs_dia, monto_adic_dia, monto_comb_dia):
+                               b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
+
+                                def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, jefes_dia, subs_dia, monto_adic_dia, monto_comb_dia):
                                     t_jefes_dia = sum(jefes_dia)
                                     t_subs_dia = sum(subs_dia)
                                     m_tot_dia = monto_adic_dia + monto_comb_dia
@@ -2807,14 +2807,3 @@ elif str_lit.session_state.rol in ("Observador", "Central"):
     vista_observador()
 else:
     vista_colaborador()
-    data = cargar_servicios_df()
-    if not data.empty:
-        df_propio = data.copy()
-        if COL_REGIONAL in df_propio.columns and regional_usuario:
-            df_propio = df_propio[df_propio[COL_REGIONAL].astype(str).str.strip() == regional_usuario]
-        if COL_DEP in df_propio.columns and dep_usuario.lower() not in ("", "regional", "todas"):
-            df_propio = df_propio[df_propio[COL_DEP].astype(str).str.strip() == dep_usuario]
-    else:
-        df_propio = pd.DataFrame()
-
-  
