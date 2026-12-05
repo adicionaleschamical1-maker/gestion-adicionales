@@ -845,10 +845,23 @@ def descargar_imagen_drive(url_or_id):
         return None
     except: return None
 
-def generar_pdf_servicio(row: pd.Series) -> str:
+def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     pdf = FPDF(); pdf.add_page(); pdf.set_auto_page_break(auto=True, margin=15)
-    _cabecera_pdf(pdf, "INFORME DE SERVICIO ADICIONAL", f"ID de Solicitud: {row.get(COL_ID_SERV, '')}", str(row.get(COL_REGIONAL, '')))
-    
+    id_actual = str(row.get(COL_ID_SERV, '')).strip()
+    id_base = re.sub(r'_D\d+$', '', id_actual)
+
+    # Detectar si hay múltiples jornadas hermanas (_D1, _D2, etc.)
+    filas_evento = [row]
+    if df_todos is not None and not df_todos.empty and COL_ID_SERV in df_todos.columns and "_D" in id_actual:
+        hermanos = df_todos[df_todos[COL_ID_SERV].astype(str).str.strip().str.startswith(id_base + "_D")]
+        if len(hermanos) > 1:
+            hermanos = hermanos.sort_values(by=COL_ID_SERV)
+            filas_evento = [r for _, r in hermanos.iterrows()]
+
+    es_multidia = len(filas_evento) > 1
+    titulo_sub = f"ID de Solicitud: {id_base} ({len(filas_evento)} Jornadas)" if es_multidia else f"ID de Solicitud: {id_actual}"
+    _cabecera_pdf(pdf, "INFORME DE SERVICIO ADICIONAL", titulo_sub, str(row.get(COL_REGIONAL, '')))
+
     def fila_tabla(lbl1, val1, lbl2, val2, w1=40, w2=55, w3=45, w4=50):
         pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
         pdf.cell(w1, 6, f" {lbl1}", 1, 0, 'L', True)
@@ -868,49 +881,60 @@ def generar_pdf_servicio(row: pd.Series) -> str:
         pdf.set_text_color(0, 0, 0)
 
     seccion_titulo("1. DATOS GENERALES DEL EVENTO")
-    fecha_ev_str = str(row.get(COL_FECHA, ''))
+    fechas_unidas = " y ".join(dict.fromkeys(str(r.get(COL_FECHA, '')).strip() for r in filas_evento if str(r.get(COL_FECHA, '')).strip()))
+    eventos_unidos = " / ".join(dict.fromkeys(str(r.get(COL_TIPO_EV, '')).strip() for r in filas_evento if str(r.get(COL_TIPO_EV, '')).strip()))
     fila_tabla("Regional", str(row.get(COL_REGIONAL, '')), "Dependencia", str(row.get(COL_DEP, '')))
-    fila_tabla("Fecha(s)", fecha_ev_str, "Horario", str(row.get(COL_HORARIO, '')))
-    fila_completa("Tipo de Evento", str(row.get(COL_TIPO_EV, '')))
+    fila_tabla("Fecha(s)", fechas_unidas, "Horario", str(row.get(COL_HORARIO, '')))
+    fila_completa("Tipo de Evento", eventos_unidos)
     fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
     fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
 
     seccion_titulo("2. RECURSOS HUMANOS (MÓDULOS ASIGNADOS)")
-    desglose = _obtener_desglose_economico(row)
+    total_adic_evento = 0.0
+    total_comb_evento = 0.0
     cant_mov = int(_parsear_monto(row.get('Cant Moviles', 0), 0))
     km_mov = _parsear_monto(row.get('Km Movil', 0), 0.0)
     litros_comb = _parsear_monto(row.get('Litros Combustible', 0), 0.0)
-    
-    js_simple = int(float(row.get('Jefes Simples', 0) or 0))
-    subs_simple = int(float(row.get('Subalternos Simples', 0) or 0))
-    js_doble = int(float(row.get('Jefes Dobles', 0) or 0))
-    subs_doble = int(float(row.get('Subalternos Dobles', 0) or 0))
-    js_triple = int(float(row.get('Jefes Triples', 0) or 0))
-    subs_triple = int(float(row.get('Subalternos Triples', 0) or 0))
-    
-    pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
-    pdf.cell(65, 6, " Módulo (Orden Mayor a Menor)", 1, 0, 'L', True)
-    pdf.cell(60, 6, " Jefes", 1, 0, 'L', True)
-    pdf.cell(65, 6, " Subalternos", 1, 1, 'L', True)
-    
-    pdf.set_font("helvetica", "", 9)
-    if js_triple > 0 or subs_triple > 0:
-        pdf.cell(65, 6, " Triple (12h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_triple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_triple}", 1, 1, 'L')
-    if js_doble > 0 or subs_doble > 0:
-        pdf.cell(65, 6, " Doble (8h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_doble}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_doble}", 1, 1, 'L')
-    if js_simple > 0 or subs_simple > 0:
-        pdf.cell(65, 6, " Simple (4h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_simple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_simple}", 1, 1, 'L')
 
-    fila_tabla("Módulos (Max)", str(row.get('Módulos', 1)), "Subtotal Adicionales", f"${desglose['adicionales']:,.2f}")
+    for idx_dia, r_dia in enumerate(filas_evento, start=1):
+        desg_d = _obtener_desglose_economico(r_dia)
+        total_adic_evento += desg_d['adicionales']
+        total_comb_evento += desg_d['combustible']
+
+        if es_multidia:
+            pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(226, 232, 240)
+            pdf.cell(190, 6, f" JORNADA {idx_dia} ({r_dia.get(COL_FECHA, '')} - {r_dia.get(COL_ID_SERV, '')}) | Subtotal Día: ${desg_d['adicionales']:,.2f}", 1, 1, 'L', True)
+
+        js_simple = int(float(r_dia.get('Jefes Simples', 0) or 0))
+        subs_simple = int(float(r_dia.get('Subalternos Simples', 0) or 0))
+        js_doble = int(float(r_dia.get('Jefes Dobles', 0) or 0))
+        subs_doble = int(float(r_dia.get('Subalternos Dobles', 0) or 0))
+        js_triple = int(float(r_dia.get('Jefes Triples', 0) or 0))
+        subs_triple = int(float(r_dia.get('Subalternos Triples', 0) or 0))
+
+        pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
+        pdf.cell(65, 6, " Módulo (Orden Mayor a Menor)", 1, 0, 'L', True)
+        pdf.cell(60, 6, " Jefes", 1, 0, 'L', True)
+        pdf.cell(65, 6, " Subalternos", 1, 1, 'L', True)
+
+        pdf.set_font("helvetica", "", 9)
+        if js_triple > 0 or subs_triple > 0:
+            pdf.cell(65, 6, " Triple (12h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_triple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_triple}", 1, 1, 'L')
+        if js_doble > 0 or subs_doble > 0:
+            pdf.cell(65, 6, " Doble (8h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_doble}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_doble}", 1, 1, 'L')
+        if js_simple > 0 or subs_simple > 0:
+            pdf.cell(65, 6, " Simple (4h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_simple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_simple}", 1, 1, 'L')
+
+    fila_tabla("Módulos (Max)", str(row.get('Módulos', 1)), "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
 
     seccion_titulo("3. RECURSOS LOGÍSTICOS (UNIDAD MÓVIL Y COMBUSTIBLE)")
     fila_tabla("Móviles Asignados", f"{cant_mov}", "Recorrido (ida y vuelta)", f"{km_mov:.1f} km")
-    fila_tabla("Consumo (1L / 5km)", f"{litros_comb:.2f} L Infinia Diesel", "Subtotal Combustible", f"${desglose['combustible']:,.2f}")
-    
+    fila_tabla("Consumo (1L / 5km)", f"{litros_comb:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+
     pdf.ln(2)
     pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(232, 245, 233)
     pdf.cell(65, 7, " MONTO TOTAL UNIFICADO", 1, 0, 'L', True)
-    pdf.cell(125, 7, f" ${desglose['total']:,.2f}", 1, 1, 'L', True)
+    pdf.cell(125, 7, f" ${(total_adic_evento + total_comb_evento):,.2f}", 1, 1, 'L', True)
 
     seccion_titulo("4. DATOS DE FACTURACIÓN Y PAGO")
     fila_completa("Pagado por", str(row.get('Pagador', '')))
@@ -920,7 +944,7 @@ def generar_pdf_servicio(row: pd.Series) -> str:
     col_hab = next((c for c in row.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
     col_comp = next((c for c in row.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
     col_cont = next((c for c in row.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
-    
+
     url_hab = str(row.get(col_hab, "")); url_comp = str(row.get(col_comp, "")); url_cont = str(row.get(col_cont, ""))
 
     def link_pdf(etiqueta, url):
