@@ -2196,12 +2196,62 @@ def vista_colaborador():
         else:
             str_lit.info("No hay servicios registrados.")
 
-    elif seccion_col == "📜 Historial":
+ elif seccion_col == "📜 Historial":
         str_lit.subheader("Historial General")
         if not df_propio.empty:
             rango_hist = str_lit.date_input("Filtrar historial por fecha (o rango):", value=[], key="rango_hist_col")
             df_hist_mostrar = filtrar_por_rango_fecha(df_propio, COL_FECHA, rango_hist)
             str_lit.dataframe(df_hist_mostrar, use_container_width=True)
+
+            str_lit.markdown("### 📄 Expedientes y Planillas Individuales")
+            df_hist_ord = _ordenar_df_por_fecha_asc(df_hist_mostrar, COL_FECHA).iloc[::-1]
+
+            for _, row in df_hist_ord.iterrows():
+                id_s = str(row.get(COL_ID_SERV, "")).strip()
+                fec_s = str(row.get(COL_FECHA, "")).strip()
+                ev_s = str(row.get(COL_TIPO_EV, "")).strip()
+                est_c = str(row.get(COL_ESTADO_CENTRAL, "")).strip()
+
+                with str_lit.expander(f"📌 {id_s} | {fec_s} | {ev_s} ({est_c})"):
+                    c1, c2 = str_lit.columns(2)
+                    with c1:
+                        if str_lit.button("📄 Preparar Informe PDF (Unificado)", key=f"prep_pdf_hist_{id_s}"):
+                            ruta_pdf = generar_pdf_servicio(row, df_todos=df_propio)
+                            with open(ruta_pdf, "rb") as f:
+                                bytes_pdf = f.read()
+                            os.unlink(ruta_pdf)
+                            id_base_dl = re.sub(r'_D\d+$', '', id_s)
+                            str_lit.download_button(
+                                label="⬇️ Descargar Informe PDF",
+                                data=bytes_pdf,
+                                file_name=f"Informe_{id_base_dl}.pdf",
+                                mime="application/pdf",
+                                key=f"dl_pdf_hist_{id_s}",
+                            )
+                    with c2:
+                        df_asist_ev = pd.DataFrame()
+                        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
+                            df_asist_ev = df_asist[df_asist[COL_ID_SERV].astype(str).str.strip() == id_s]
+
+                        if not df_asist_ev.empty:
+                            html_rep = generar_reporte_html(
+                                df_asist_ev,
+                                id_s,
+                                ev_s,
+                                fec_s,
+                                str(row.get(COL_HORARIO, "")),
+                                str(row.get(COL_UBI, "")),
+                                regional_evento=str(row.get(COL_REGIONAL, "")),
+                            )
+                            str_lit.download_button(
+                                label=f"📋 Planilla Asistencia ({len(df_asist_ev)} ef.)",
+                                data=html_rep.encode("utf-8"),
+                                file_name=f"Asistencia_{id_s}.html",
+                                mime="text/html",
+                                key=f"dl_asist_hist_{id_s}",
+                            )
+                        else:
+                            str_lit.caption("⏳ Sin asistencia digital cargada aún para esta jornada.")
         else:
             str_lit.info("No hay registros disponibles.")
 
@@ -2297,7 +2347,7 @@ def vista_observador():
                     
                     if str_lit.button("🖨️ Generar PDF con Constancias"):
                         with str_lit.spinner("Generando PDF..."):
-                            pdf_path = generar_pdf_servicio(row_data)
+                            pdf_path = generar_pdf_servicio(row_data, df_todos=data)
                             with open(pdf_path, "rb") as f: pdf_bytes = f.read()
                             os.unlink(pdf_path)
                             
