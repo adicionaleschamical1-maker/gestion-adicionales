@@ -698,12 +698,12 @@ def _agrupar_eventos_multidia_df(df: pd.DataFrame) -> pd.DataFrame:
     filas_unif = []
     for id_b, grupo in df_c.groupby("_id_base", sort=False):
         if len(grupo) == 1:
-            fila = grupo.iloc[0].drop(labels=["_id_base"]).copy()
+            fila = grupo.iloc[0].drop(labels=["_id_base"]).astype(object).copy()
             filas_unif.append(fila)
         else:
             grupo = grupo.sort_values(by=COL_ID_SERV)
-            primera = grupo.iloc[0].drop(labels=["_id_base"]).copy()
-            primera[COL_ID_SERV] = id_b
+            primera = grupo.iloc[0].drop(labels=["_id_base"]).astype(object).copy()
+            primera[COL_ID_SERV] = str(id_b)
             primera[COL_FECHA] = " y ".join(dict.fromkeys(grupo[COL_FECHA].astype(str).str.strip().tolist()))
             primera[COL_TIPO_EV] = " / ".join(dict.fromkeys(grupo[COL_TIPO_EV].astype(str).str.strip().tolist()))
             if COL_HORARIO in grupo.columns:
@@ -711,7 +711,8 @@ def _agrupar_eventos_multidia_df(df: pd.DataFrame) -> pd.DataFrame:
             for col_sum in ["Cant Jefes", "Cant Subalternos", "Cant Moviles", "Km Movil", "Litros Combustible", "Monto Adicionales", "Monto Combustible", "Monto Total"]:
                 if col_sum in grupo.columns:
                     total_col = sum(_parsear_monto(v, 0.0) for v in grupo[col_sum])
-                    primera[col_sum] = int(total_col) if col_sum in ("Cant Jefes", "Cant Subalternos", "Cant Moviles") else round(total_col, 2)
+                    val_num = int(total_col) if col_sum in ("Cant Jefes", "Cant Subalternos", "Cant Moviles") else round(total_col, 2)
+                    primera[col_sum] = str(val_num)
             filas_unif.append(primera)
     return pd.DataFrame(filas_unif).reset_index(drop=True)
 
