@@ -399,7 +399,6 @@ def _intentar_restaurar_sesion():
         rol_raw = str(u.get("rol", "")).strip()
         rol_norm = "Colaborador" if rol_raw.lower() in ("colabrador", "colaborador") else rol_raw
         col_nombre = next((c for c in u.index if "nombre" in str(c).lower()), data.columns[1])
-
         str_lit.session_state.autenticado = True
         str_lit.session_state.usuario_dni = str(dni_qp).strip()
         str_lit.session_state.regional = str(u.get("regional", "")).strip()
@@ -541,7 +540,7 @@ def _obtener_desglose_economico(fila: pd.Series) -> dict:
         "total": total_unificado,
     }
 
-def _render_asignacion_recursos(counter: int, km_sugerido: float = 0.0, precio_combustible_default: float = None) -> dict:
+def _render_asignacion_recursos(counter, km_sugerido: float = 0.0, precio_combustible_default: float = None) -> dict:
     tarifas = cargar_parametros_tarifas()
     p_comb_def = float(tarifas["precio_combustible"] if precio_combustible_default is None else precio_combustible_default)
 
@@ -691,6 +690,41 @@ def filtrar_por_rango_fecha(df: pd.DataFrame, col_fecha: str, rango) -> pd.DataF
     mask = fechas_por_fila.apply(lambda lista: any(f_desde <= f <= f_hasta for f in lista))
     return df[mask]
 
+def _agrupar_eventos_multidia_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty or COL_ID_SERV not in df.columns:
+        return df
+    df_c = df.copy()
+    df_c["_id_base"] = df_c[COL_ID_SERV].astype(str).str.strip().apply(lambda x: re.sub(r'_D\d+$', '', x))
+    filas_unif = []
+    for id_b, grupo in df_c.groupby("_id_base", sort=False):
+        if len(grupo) == 1:
+            fila = grupo.iloc[0].drop(labels=["_id_base"]).copy()
+            filas_unif.append(fila)
+        else:
+            grupo = grupo.sort_values(by=COL_ID_SERV)
+            primera = grupo.iloc[0].drop(labels=["_id_base"]).copy()
+            primera[COL_ID_SERV] = id_b
+            primera[COL_FECHA] = " y ".join(dict.fromkeys(grupo[COL_FECHA].astype(str).str.strip().tolist()))
+            primera[COL_TIPO_EV] = " / ".join(dict.fromkeys(grupo[COL_TIPO_EV].astype(str).str.strip().tolist()))
+            if COL_HORARIO in grupo.columns:
+                primera[COL_HORARIO] = " / ".join(dict.fromkeys(grupo[COL_HORARIO].astype(str).str.strip().tolist()))
+            for col_sum in ["Cant Jefes", "Cant Subalternos", "Cant Moviles", "Km Movil", "Litros Combustible", "Monto Adicionales", "Monto Combustible", "Monto Total"]:
+                if col_sum in grupo.columns:
+                    total_col = sum(_parsear_monto(v, 0.0) for v in grupo[col_sum])
+                    primera[col_sum] = int(total_col) if col_sum in ("Cant Jefes", "Cant Subalternos", "Cant Moviles") else round(total_col, 2)
+            filas_unif.append(primera)
+    return pd.DataFrame(filas_unif).reset_index(drop=True)
+
+def _buscar_fila_por_id_o_base(df: pd.DataFrame, id_objetivo: str) -> pd.Series:
+    id_limpio = str(id_objetivo).strip()
+    exacta = df[df[COL_ID_SERV].astype(str).str.strip() == id_limpio]
+    if not exacta.empty:
+        return exacta.iloc[0]
+    hermanas = df[df[COL_ID_SERV].astype(str).str.strip().str.startswith(id_limpio + "_D")]
+    if not hermanas.empty:
+        return hermanas.sort_values(by=COL_ID_SERV).iloc[0]
+    return df.iloc[0]
+
 # --- LOGIN ---
 def _validar_credenciales(dni, clave):
     try:
@@ -800,7 +834,6 @@ def generar_pdf_suspension(row: pd.Series, motivo: str) -> str:
     fila_completa("Horario", str(row.get(COL_HORARIO, '')))
     fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
     fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
-    
     desglose = _obtener_desglose_economico(row)
     fila_completa("Subtotal Adicionales", f"${desglose['adicionales']:,.2f}")
     fila_completa("Combustible Móvil", f"${desglose['combustible']:,.2f}")
@@ -1811,6 +1844,17 @@ def vista_colaborador():
     )
     counter = str_lit.session_state.form_counter
 
+    df_all_serv = cargar_servicios_df()
+    df_asist = cargar_asistencia_digital_df()
+    if not df_all_serv.empty:
+        df_propio = df_all_serv.copy()
+        if COL_REGIONAL in df_propio.columns and regional_usuario:
+            df_propio = df_propio[df_propio[COL_REGIONAL].astype(str).str.strip() == regional_usuario]
+        if COL_DEP in df_propio.columns and dep_usuario.lower() not in ("", "regional", "todas"):
+            df_propio = df_propio[df_propio[COL_DEP].astype(str).str.strip() == dep_usuario]
+    else:
+        df_propio = pd.DataFrame()
+
     if seccion_col == "🟢 Nuevo":
         str_lit.subheader("Solicitud de Servicio Adicional")
         str_lit.info(
@@ -2267,7 +2311,7 @@ def vista_colaborador():
         if not df_propio.empty:
             rango_hist = str_lit.date_input("Filtrar historial por fecha (o rango):", value=[], key="rango_hist_col")
             df_hist_mostrar = filtrar_por_rango_fecha(df_propio, COL_FECHA, rango_hist)
-            str_lit.dataframe(df_hist_mostrar, use_container_width=True)
+            str_lit.dataframe(_agrupar_eventos_multidia_df(df_hist_mostrar), use_container_width=True)
 
             str_lit.markdown("### 📄 Expedientes y Planillas Individuales")
             df_hist_ord = _ordenar_df_por_fecha_asc(df_hist_mostrar, COL_FECHA).iloc[::-1]
@@ -2398,17 +2442,18 @@ def vista_observador():
                 )
                 df_filtrado = df_filtrado[mask]
 
-            str_lit.dataframe(df_filtrado, use_container_width=True)
+            df_filtrado_agrup = _agrupar_eventos_multidia_df(df_filtrado)
+            str_lit.dataframe(df_filtrado_agrup, use_container_width=True)
 
             rango_obs_txt = f"{regional_sel} | {rango_fecha_obs}" if rango_fecha_obs else regional_sel
             _bloque_consolidado_ui(df_filtrado, df_asist, rango_obs_txt, "obs", df_total=data_vista)
             
-            opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado.iterrows()]
+            opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_agrup.iterrows()]
             if opciones:
                 elegido = str_lit.selectbox("Seleccionar servicio para descargar PDF", options=opciones, key="sel_obs")
                 if elegido:
                     id_sel = elegido.split(" - ")[0]
-                    row_data = data[data[COL_ID_SERV].astype(str) == id_sel].iloc[0]
+                    row_data = _buscar_fila_por_id_o_base(data, id_sel)
                     str_lit.markdown("---")
                     
                     if str_lit.button("🖨️ Generar PDF con Constancias"):
@@ -2603,17 +2648,22 @@ def vista_admin():
                 )
                 df_filtrado = df_filtrado[mask]
 
-            str_lit.dataframe(df_filtrado, use_container_width=True)
+            df_filtrado_agrup = _agrupar_eventos_multidia_df(df_filtrado)
+            str_lit.dataframe(df_filtrado_agrup, use_container_width=True)
 
             rango_exp_txt = f"{regional_filtro} | {rango_fecha_exp}" if rango_fecha_exp else regional_filtro
             _bloque_consolidado_ui(df_filtrado, df_asist, rango_exp_txt, "adm", df_total=data)
             
-            opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado.iterrows()]
+            opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_agrup.iterrows()]
             if opciones:
                 elegido = str_lit.selectbox("Seleccionar servicio para despachar", options=opciones, key="sel_exp")
                 if elegido:
                     id_sel = elegido.split(" - ")[0]
-                    row_data = data_total[data_total[COL_ID_SERV].astype(str) == id_sel].iloc[0]
+                    row_data = _buscar_fila_por_id_o_base(data_total, id_sel)
+                    ids_objetivo_lote = [
+                        str(x).strip()
+                        for x in data_total[data_total[COL_ID_SERV].astype(str).str.strip().str.startswith(id_sel + "_D")][COL_ID_SERV].tolist()
+                    ] or [str(row_data.get(COL_ID_SERV, id_sel)).strip()]
                     reg_servicio = str(row_data.get(COL_REGIONAL, "")).strip()
                     puede_modificar = (reg_servicio == regional_admin)
 
@@ -2633,12 +2683,18 @@ def vista_admin():
                             if str_lit.button("Confirmar Suspensión", type="primary", disabled=not confirmar):
                                 motivo_final = "Cancelado" if motivo_susp == "Cancelación Definitiva" else f"Reprogramado al {nueva_fecha.strftime('%d/%m/%Y')}"
                                 with str_lit.spinner("Suspendiendo..."):
-                                    res = _post_apps_script({"action": "suspender_servicio", "id_servicio": id_sel, "motivo": motivo_final})
-                                    if res.get("status") == "success":
+                                    ok_todos = True
+                                    msg_err = ""
+                                    for id_obj in ids_objetivo_lote:
+                                        res = _post_apps_script({"action": "suspender_servicio", "id_servicio": id_obj, "motivo": motivo_final})
+                                        if res.get("status") != "success":
+                                            ok_todos = False
+                                            msg_err = str(res.get("message", ""))
+                                    if ok_todos:
                                         str_lit.success("Servicio suspendido.")
-                                        registrar_auditoria(nombre_efectivo, "Suspensión", f"ID: {id_sel} - Motivo: {motivo_final}")
+                                        registrar_auditoria(nombre_efectivo, "Suspensión", f"ID: {', '.join(ids_objetivo_lote)} - Motivo: {motivo_final}")
                                         str_lit.cache_data.clear(); str_lit.rerun()
-                                    else: str_lit.error(f"Error: {res.get('message')}")
+                                    else: str_lit.error(f"Error: {msg_err}")
                     
                     if str(row_data.get(COL_ESTADO_CENTRAL, "")).startswith("🔴"):
                         if str_lit.button("📄 Generar Reporte de Suspensión"):
@@ -2671,16 +2727,17 @@ def vista_admin():
                             if str_lit.button("✅ Marcar como Enviado a Observador"):
                                 try:
                                     hoja_serv = abrir_hoja(HOJA_SERVICIOS)
-                                    cell = hoja_serv.find(str(id_sel))
-                                    if cell:
-                                        cabecera = hoja_serv.row_values(1)
-                                        col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Estado Central" in str(val)), -1)
-                                        if col_index != -1:
-                                            hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado a Central")
-                                            str_lit.success("¡Marcado como enviado!")
-                                            registrar_auditoria(nombre_efectivo, "Envío a Observador", f"ID: {id_sel}")
-                                            str_lit.cache_data.clear(); str_lit.rerun()
-                                        else: str_lit.error("No se encontró la columna 'Estado Central'.")
+                                    cabecera = hoja_serv.row_values(1)
+                                    col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Estado Central" in str(val)), -1)
+                                    if col_index != -1:
+                                        for id_obj in ids_objetivo_lote:
+                                            cell = hoja_serv.find(str(id_obj))
+                                            if cell:
+                                                hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado a Central")
+                                        str_lit.success("¡Marcado como enviado!")
+                                        registrar_auditoria(nombre_efectivo, "Envío a Observador", f"ID: {', '.join(ids_objetivo_lote)}")
+                                        str_lit.cache_data.clear(); str_lit.rerun()
+                                    else: str_lit.error("No se encontró la columna 'Estado Central'.")
                                 except Exception as e: str_lit.error(f"Error: {e}")
         else:
             str_lit.info("No hay expedientes para mostrar.")
