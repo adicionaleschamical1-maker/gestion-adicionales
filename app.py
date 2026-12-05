@@ -989,36 +989,42 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
 
     fila_tabla("Módulos (Max)", str(max_mod_ev), "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
 
-    seccion_titulo("3. RECURSOS LOGÍSTICOS (UNIDAD MÓVIL Y COMBUSTIBLE)")
-    if es_multidia:
-        for idx_dia, r_dia in enumerate(filas_evento, start=1):
-            _, comb_d, _ = _montos_reales_fila(r_dia)
-            mov_d = int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
-            km_d = _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
-            lit_d = _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
-            fila_tabla(
-                f"Día {idx_dia} ({r_dia.get(COL_FECHA, '')})",
-                f"{mov_d} móvil(es) | {km_d:.1f} km",
-                f"Consumo: {lit_d:.2f} L",
-                f"${comb_d:,.2f}",
-            )
-    else:
-        fila_tabla("Móviles Asignados", f"{total_moviles_ev}", "Recorrido (ida y vuelta)", f"{total_km_ev:.1f} km")
-        fila_tabla("Consumo (1L / 5km)", f"{total_litros_ev:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+    tiene_logistica = (total_moviles_ev > 0 or total_comb_evento > 0)
+    num_sec = 3
 
-    if es_multidia:
-        fila_tabla("Total Móviles / Km", f"{total_moviles_ev} mov. | {total_km_ev:.1f} km", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+    if tiene_logistica:
+        seccion_titulo(f"{num_sec}. RECURSOS LOGÍSTICOS (UNIDAD MÓVIL Y COMBUSTIBLE)")
+        num_sec += 1
+        if es_multidia:
+            for idx_dia, r_dia in enumerate(filas_evento, start=1):
+                _, comb_d, _ = _montos_reales_fila(r_dia)
+                mov_d = int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
+                km_d = _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
+                lit_d = _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
+                if mov_d > 0 or comb_d > 0:
+                    fila_tabla(
+                        f"Día {idx_dia} ({r_dia.get(COL_FECHA, '')})",
+                        f"{mov_d} móvil(es) | {km_d:.1f} km",
+                        f"Consumo: {lit_d:.2f} L",
+                        f"${comb_d:,.2f}",
+                    )
+            fila_tabla("Total Móviles / Km", f"{total_moviles_ev} mov. | {total_km_ev:.1f} km", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+        else:
+            fila_tabla("Móviles Asignados", f"{total_moviles_ev}", "Recorrido (ida y vuelta)", f"{total_km_ev:.1f} km")
+            fila_tabla("Consumo (1L / 5km)", f"{total_litros_ev:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
 
     pdf.ln(2)
     pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(232, 245, 233)
-    pdf.cell(65, 7, " MONTO TOTAL UNIFICADO", 1, 0, 'L', True)
+    lbl_total_pdf = " MONTO TOTAL UNIFICADO" if tiene_logistica else " MONTO TOTAL DEL SERVICIO"
+    pdf.cell(65, 7, lbl_total_pdf, 1, 0, 'L', True)
     pdf.cell(125, 7, f" ${(total_adic_evento + total_comb_evento):,.2f}", 1, 1, 'L', True)
 
-    seccion_titulo("4. DATOS DE FACTURACIÓN Y PAGO")
+    seccion_titulo(f"{num_sec}. DATOS DE FACTURACIÓN Y PAGO")
+    num_sec += 1
     fila_completa("Pagado por", str(row.get('Pagador', '')))
     fila_completa("CUIL / CUIT Facturación", str(row.get('CUIL Pagador', '')))
 
-    seccion_titulo("5. DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)")
+    seccion_titulo(f"{num_sec}. DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)")
     col_hab = next((c for c in row.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
     col_comp = next((c for c in row.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
     col_cont = next((c for c in row.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
@@ -1065,7 +1071,6 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-
 def generar_excel_consolidado(df_servicios: pd.DataFrame) -> bytes:
     df_ord = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA).reset_index(drop=True)
     filas_resumen = []
