@@ -2142,15 +2142,26 @@ def vista_colaborador():
         else:
             str_lit.info("No hay servicios registrados para esta dependencia.")
 
-    elif seccion_col == "⏳ Escaneos":
+ elif seccion_col == "⏳ Escaneos":
         str_lit.subheader("Servicios Pendientes de Planilla de Asistencia")
         if not df_propio.empty:
             col_a1 = next((c for c in df_propio.columns if "asistencia día 1" in str(c).lower() or "asistencia 1" in str(c).lower()), None)
             col_a2 = next((c for c in df_propio.columns if "asistencia día 2" in str(c).lower() or "asistencia 2" in str(c).lower()), None)
             col_gen = next((c for c in df_propio.columns if "enlace asistencia" in str(c).lower()), None)
+            col_est_asist = next((c for c in df_propio.columns if "estado asistencia" in str(c).lower()), None)
+
+            ids_con_asist_digital = set()
+            if not df_asist.empty and COL_ID_SERV in df_asist.columns:
+                ids_con_asist_digital = set(df_asist[COL_ID_SERV].astype(str).str.strip().tolist())
 
             def esta_pendiente(r):
-                if not col_a1 and not col_gen: return False
+                id_r = str(r.get(COL_ID_SERV, "")).strip()
+                if id_r in ids_con_asist_digital:
+                    return False
+                if col_est_asist and "cargada" in str(r.get(col_est_asist, "")).lower():
+                    return False
+                if not col_a1 and not col_gen:
+                    return False
                 fec = str(r.get(COL_FECHA, ""))
                 a1_val = str(r.get(col_a1, r.get(col_gen, ""))).strip()
                 a2_val = str(r.get(col_a2, "")).strip()
