@@ -725,269 +725,376 @@ def _buscar_fila_por_id_o_base(df: pd.DataFrame, id_objetivo: str) -> pd.Series:
     if not hermanas.empty:
         return hermanas.sort_values(by=COL_ID_SERV).iloc[0]
     return df.iloc[0]
+    def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str = COL_FECHA) -> pd.DataFrame:
+    if df is None or df.empty or col_fecha not in df.columns:
+        return df
+    df_c = df.copy()
+    fechas_lista = _parsear_fechas_columna(df_c[col_fecha])
+    df_c["_fecha_sort"] = fechas_lista.apply(lambda l: min(l) if l else datetime.date.max)
+    if COL_ID_SERV in df_c.columns:
+        df_c = df_c.sort_values(by=["_fecha_sort", COL_ID_SERV], ascending=[True, True])
+    else:
+        df_c = df_c.sort_values(by=["_fecha_sort"], ascending=[True])
+    return df_c.drop(columns=["_fecha_sort"]).reset_index(drop=True)
 
-# --- LOGIN ---
-def _validar_credenciales(dni, clave):
+def _formatear_hora_rango(h_ini: datetime.time, h_fin: datetime.time) -> str:
+    return f"{h_ini.strftime('%H:%M')} a {h_fin.strftime('%H:%M')} hs"
+
+def _render_dias_y_recursos_evento(
+    counter,
+    cant_dias: int,
+    km_sugerido: float = 0.0,
+    tarifas: dict = None,
+    key_prefix: str = "ev",
+) -> dict:
+    if tarifas is None:
+        tarifas = cargar_parametros_tarifas()
+    p_jefe = float(tarifas["precio_jefe"])
+    p_sub = float(tarifas["precio_sub"])
+    p_comb_def = float(tarifas["precio_combustible"])
+
+    str_lit.markdown("---")
+    str_lit.markdown("### ⛽ Tarifa de Combustible (Referencia)")
+    precio_litro = str_lit.number_input(
+        "Valor del combustible ($ / litro Infinia Diesel)",
+        min_value=0.0,
+        step=10.0,
+        value=p_comb_def,
+        format="%.2f",
+        key=f"{key_prefix}_precio_litro_{counter}",
+    )
+
+    dias_config = []
+    for idx_dia in range(1, cant_dias + 1):
+        etiqueta_dia = f"Día {idx_dia}" if cant_dias > 1 else "Jornada del Servicio"
+        str_lit.markdown("---")
+        str_lit.markdown(f"### 📅 {etiqueta_dia}")
+
+        c_f1, c_f2, c_f3 = str_lit.columns(3)
+        with c_f1:
+            f_dia = str_lit.date_input(
+                f"Fecha ({etiqueta_dia})",
+                value=datetime.date.today() + datetime.timedelta(days=idx_dia - 1),
+                format="DD/MM/YYYY",
+                key=f"{key_prefix}_fecha_{idx_dia}_{counter}",
+            )
+        with c_f2:
+            h_ini_dia = str_lit.time_input(
+                f"Hora Inicio ({etiqueta_dia})",
+                value=datetime.time(8, 0),
+                key=f"{key_prefix}_hini_{idx_dia}_{counter}",
+            )
+        with c_f3:
+            h_fin_dia = str_lit.time_input(
+                f"Hora Fin ({etiqueta_dia})",
+                value=datetime.time(12, 0),
+                key=f"{key_prefix}_hfin_{idx_dia}_{counter}",
+            )
+
+        subtipo_dia = ""
+        if cant_dias > 1:
+            subtipo_dia = str_lit.text_input(
+                f"Detalle / Etapa ({etiqueta_dia})",
+                placeholder="Ej. Prime Diurno, Tramo Nocturno, Jornada 1...",
+                key=f"{key_prefix}_subtipo_{idx_dia}_{counter}",
+            )
+
+        horas_d, modulos_d = calcular_monto_y_modulos(h_ini_dia, h_fin_dia)
+        str_lit.info(f"⏱️ **{etiqueta_dia}:** {horas_d:.1f} hs ({modulos_d} módulo/s de 4 hs)")
+
+        jefes_d, subs_d = [], []
+        for m in range(1, modulos_d + 1):
+            c_m1, c_m2 = str_lit.columns(2)
+            with c_m1:
+                j_m = str_lit.number_input(
+                    f"Jefes Mód. {m} ({etiqueta_dia})",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_j_{idx_dia}_{m}_{counter}",
+                )
+            with c_m2:
+                s_m = str_lit.number_input(
+                    f"Subalt. Mód. {m} ({etiqueta_dia})",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_s_{idx_dia}_{m}_{counter}",
+                )
+            jefes_d.append(j_m)
+            subs_d.append(s_m)
+
+        monto_adic_d = calcular_monto_total(jefes_d, subs_d, p_jefe, p_sub)
+
+        key_km_d = f"{key_prefix}_km_{idx_dia}_{counter}"
+        key_km_sync_d = f"{key_prefix}_km_sync_{idx_dia}_{counter}"
+        if km_sugerido > 0 and str_lit.session_state.get(key_km_sync_d) != km_sugerido:
+            str_lit.session_state[key_km_d] = float(km_sugerido)
+            str_lit.session_state[key_km_sync_d] = float(km_sugerido)
+
+        c_r1, c_r2 = str_lit.columns(2)
+        with c_r1:
+            mov_d = str_lit.number_input(
+                f"🚓 Móviles asignados ({etiqueta_dia})",
+                min_value=0,
+                step=1,
+                value=0,
+                key=f"{key_prefix}_mov_{idx_dia}_{counter}",
+            )
+        with c_r2:
+            km_d = str_lit.number_input(
+                f"🛣️ Km ida y vuelta ({etiqueta_dia})",
+                min_value=0.0,
+                step=1.0,
+                value=float(km_sugerido) if km_sugerido > 0 else 0.0,
+                format="%.1f",
+                key=key_km_d,
+            )
+
+        calc_comb_d = calcular_monto_combustible(mov_d, km_d, precio_litro)
+        subtotal_d = monto_adic_d + calc_comb_d["monto_combustible"]
+
+        str_lit.markdown(
+            f"""
+            <div class="monto-box" style="margin-top: 6px; margin-bottom: 8px; border-left-color: #003366;">
+                <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">SUBTOTAL {etiqueta_dia.upper()} ({f_dia.strftime('%d/%m/%Y')})</div>
+                <div style="font-size: 1.1rem; font-weight: 700; color: #002060;">${subtotal_d:,.2f}</div>
+                <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
+                    Adicionales: ${monto_adic_d:,.2f} ({sum(jefes_d)} J / {sum(subs_d)} S) | Combustible: ${calc_comb_d['monto_combustible']:,.2f} ({mov_d} mov. / {km_d:.1f} km / {calc_comb_d['litros_totales']:.2f} L)
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        dias_config.append(
+            {
+                "num_dia": idx_dia,
+                "fecha": f_dia,
+                "fecha_str": f_dia.strftime("%d/%m/%Y"),
+                "horario_str": _formatear_hora_rango(h_ini_dia, h_fin_dia),
+                "subtipo": subtipo_dia.strip(),
+                "horas": horas_d,
+                "modulos": modulos_d,
+                "jefes_por_mod": jefes_d,
+                "subs_por_mod": subs_d,
+                "total_jefes": sum(jefes_d),
+                "total_subs": sum(subs_d),
+                "monto_adicionales": monto_adic_d,
+                "cant_moviles": calc_comb_d["cant_moviles"],
+                "km_recorridos": calc_comb_d["km_recorridos"],
+                "precio_litro": calc_comb_d["precio_litro"],
+                "litros_totales": calc_comb_d["litros_totales"],
+                "monto_combustible": calc_comb_d["monto_combustible"],
+                "subtotal_dia": subtotal_d,
+            }
+        )
+
+    total_adic = sum(d["monto_adicionales"] for d in dias_config)
+    total_comb = sum(d["monto_combustible"] for d in dias_config)
+    total_unificado = total_adic + total_comb
+    total_jefes = sum(d["total_jefes"] for d in dias_config)
+    total_subs = sum(d["total_subs"] for d in dias_config)
+    total_moviles = sum(d["cant_moviles"] for d in dias_config)
+    total_km = sum(d["km_recorridos"] for d in dias_config)
+    total_litros = sum(d["litros_totales"] for d in dias_config)
+
+    str_lit.markdown(
+        f"""
+        <div class="monto-box" style="margin-bottom: 12px;">
+            <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">💰 MONTO TOTAL UNIFICADO ({cant_dias} {'DÍAS' if cant_dias > 1 else 'DÍA'})</div>
+            <div class="monto-total">${total_unificado:,.2f}</div>
+            <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
+                Adicionales: ${total_adic:,.2f} | Combustible: ${total_comb:,.2f} | Efectivos: {total_jefes + total_subs} | Móviles: {total_moviles} ({total_litros:.2f} L)
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    return {
+        "dias": dias_config,
+        "precio_litro": precio_litro,
+        "total_adicionales": total_adic,
+        "total_combustible": total_comb,
+        "total_unificado": total_unificado,
+        "total_jefes": total_jefes,
+        "total_subs": total_subs,
+        "total_moviles": total_moviles,
+        "total_km": total_km,
+        "total_litros": total_litros,
+    }
+
+def _construir_resumen_preview_evento(
+    regional: str,
+    dependencia: str,
+    tipo_evento: str,
+    predio: str,
+    organizador: str,
+    cuil_org: str,
+    pagador: str,
+    cuil_pag: str,
+    observaciones: str,
+    resumen_calc: dict,
+) -> str:
+    dias = resumen_calc["dias"]
+    cant_dias = len(dias)
+    lineas_dias = []
+    for d in dias:
+        etq_sub = f" ({d['subtipo']})" if d["subtipo"] else ""
+        lineas_dias.append(
+            f"• <b>Día {d['num_dia']} ({d['fecha_str']}){etq_sub}:</b> {d['horario_str']} | "
+            f"{d['total_jefes']} Jefes + {d['total_subs']} Subalt. (${d['monto_adicionales']:,.2f}) | "
+            f"{d['cant_moviles']} móvil(es) / {d['km_recorridos']:.1f} km / {d['litros_totales']:.2f} L (${d['monto_combustible']:,.2f})"
+        )
+    bloque_dias_html = "<br>".join(lineas_dias)
+    obs_txt = observaciones.strip() if observaciones and observaciones.strip() else "Sin observaciones"
+
+    return (
+        f"<b>Regional / Dependencia:</b> {regional} - {dependencia}<br>"
+        f"<b>Evento:</b> {tipo_evento} ({cant_dias} {'días' if cant_dias > 1 else 'día'})<br>"
+        f"<b>Predio / Lugar:</b> {predio}<br>"
+        f"<b>Organizador:</b> {organizador} (CUIL/CUIT: {cuil_org})<br>"
+        f"<b>Pagador:</b> {pagador} (CUIL/CUIT: {cuil_pag})<br>"
+        f"<hr style='margin:6px 0; border:none; border-top:1px solid #fde68a;'>"
+        f"{bloque_dias_html}<br>"
+        f"<hr style='margin:6px 0; border:none; border-top:1px solid #fde68a;'>"
+        f"<b>Subtotal Adicionales:</b> ${resumen_calc['total_adicionales']:,.2f} | "
+        f"<b>Subtotal Combustible:</b> ${resumen_calc['total_combustible']:,.2f}<br>"
+        f"<b>💰 MONTO TOTAL UNIFICADO:</b> <span style='color:#1e7e34; font-weight:700;'>${resumen_calc['total_unificado']:,.2f}</span><br>"
+        f"<b>Observaciones:</b> {obs_txt}"
+    )
+
+def descargar_imagen_drive(url: str):
+    if not url or not str(url).startswith("http"): return None
+    match = re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', str(url))
+    if not match: return None
+    file_id = match.group(1)
     try:
-        data = cargar_usuarios_df()
-        if data.empty: return False, "No se pudo cargar la base de datos."
-        data.columns = [str(c).strip().lower() for c in data.columns]
-        user = data[data["dni"].astype(str).str.strip() == str(dni).strip()]
-        if user.empty: return False, "DNI no registrado."
-        u = user.iloc[0]
-        clave_pers = str(u.get("clave personal", u.get("clave_personal", ""))).strip()
-        clave_temp = str(u.get("clave", u.get("clave_temporal", ""))).strip()
-        requiere_cambio = (clave_pers == "" or clave_pers == str(dni).strip() or (clave_temp != "" and clave == clave_temp))
-        if requiere_cambio:
-            if clave == clave_temp or clave == str(dni).strip() or clave == clave_pers:
-                str_lit.session_state.cambio_clave_requerido = True
-                str_lit.session_state.dni_temp = str(dni).strip()
-                return True, "cambio"
-            return False, "Contraseña temporal incorrecta."
-        if clave == clave_pers:
-            rol_raw = str(u.get("rol", "")).strip()
-            rol_norm = "Colaborador" if rol_raw.lower() in ("colabrador", "colaborador") else rol_raw
-            dni_clean = str(dni).strip()
-            str_lit.session_state.autenticado = True
-            str_lit.session_state.usuario_dni = dni_clean
-            str_lit.session_state.regional = str(u.get("regional", "")).strip()
-            str_lit.session_state.dependencia = str(u.get("dependencia", "")).strip()
-            str_lit.session_state.rol = rol_norm
-            col_nombre = next((c for c in u.index if "nombre" in str(c).lower()), data.columns[1])
-            str_lit.session_state.nombre_apellido = str(u.get(col_nombre, f"DNI: {dni_clean}")).strip()
-            try:
-                str_lit.query_params["sid"] = f"{dni_clean}:{_generar_token_sesion(dni_clean)}"
-            except Exception:
-                pass
-            return True, "ok"
-        return False, "Contraseña incorrecta."
-    except Exception as e: return False, f"Error de conexión: {e}"
-
-def pantalla_cambio_clave():
-    str_lit.subheader("🔐 Definir Nueva Contraseña Personal")
-    str_lit.warning("Primer ingreso detectado. Debés cambiar tu contraseña temporal.")
-    nueva = str_lit.text_input("Nueva Contraseña", type="password")
-    confirm = str_lit.text_input("Confirmar Nueva Contraseña", type="password")
-    if str_lit.button("Guardar Nueva Contraseña"):
-        if not nueva or nueva != confirm: str_lit.error("Las contraseñas no coinciden o están vacías."); return
-        try:
-            hoja = abrir_hoja(HOJA_USUARIOS)
-            cell = hoja.find(str(str_lit.session_state.dni_temp))
-            hoja.update_cell(cell.row, 7, nueva)
-            hoja.update_cell(cell.row, 6, "")
-            str_lit.success("Contraseña actualizada.")
-            str_lit.session_state.cambio_clave_requerido = False
-            str_lit.session_state.dni_temp = None
-            str_lit.cache_data.clear()
-            str_lit.rerun()
-        except Exception as e: str_lit.error(f"Error al actualizar: {e}")
-
-def login():
-    str_lit.markdown("### 🔐 Acceso al Sistema de Adicionales")
-    with str_lit.form("form_login"):
-        dni = str_lit.text_input("DNI / Usuario")
-        clave = str_lit.text_input("Contraseña", type="password")
-        submitted = str_lit.form_submit_button("Ingresar al Sistema")
-    if submitted:
-        if not dni or not clave: str_lit.error("Complete DNI y contraseña."); return
-        with str_lit.spinner("Verificando credenciales..."):
-            exito, msg = _validar_credenciales(dni, clave)
-            if exito: str_lit.rerun()
-            else: str_lit.error(msg)
-
-# --- GENERADORES DE PDF Y EXCEL ---
-def _cabecera_pdf(pdf, titulo, subtitulo, regional_txt="SISTEMA PROVINCIAL DE ADICIONALES"):
-    pdf.set_fill_color(0, 32, 96); pdf.rect(0, 0, 210, 20, 'F')
-    pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 10)
-    reg_upper = str(regional_txt).upper() if regional_txt else "DIRECCIÓN GENERAL DE SEGURIDAD"
-    pdf.set_xy(5, 6); pdf.cell(200, 6, f"POLICÍA DE LA PROVINCIA DE LA RIOJA - {reg_upper}", ln=True, align="center")
-    pdf.set_text_color(0, 0, 0); pdf.ln(12)
-    pdf.set_font("helvetica", "B", 14); pdf.cell(0, 7, titulo, ln=True, align="center")
-    pdf.set_font("helvetica", "I", 9); pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 5, subtitulo, ln=True, align="center")
-    pdf.set_text_color(0, 0, 0); pdf.ln(5)
-
-def generar_pdf_suspension(row: pd.Series, motivo: str) -> str:
-    pdf = FPDF(); pdf.add_page()
-    _cabecera_pdf(pdf, "INFORME DE SUSPENSIÓN DE SERVICIO", f"ID de Servicio: {row.get(COL_ID_SERV, '')}", str(row.get(COL_REGIONAL, '')))
-    
-    pdf.set_fill_color(200, 35, 51); pdf.set_text_color(255, 255, 255)
-    pdf.set_font("helvetica", "B", 24); pdf.cell(0, 20, "EVENTO SUSPENDIDO", ln=True, align="center", fill=True)
-    
-    pdf.ln(5); pdf.set_text_color(0, 0, 0); pdf.set_font("helvetica", "B", 12)
-    pdf.cell(0, 10, f"Motivo: {motivo}", ln=True, align="center"); pdf.ln(10)
-    
-    def fila_completa(lbl, val, w_lbl=45, w_val=145):
-        pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(240, 244, 248)
-        pdf.cell(w_lbl, 8, f" {lbl}", 1, 0, 'L', True)
-        pdf.set_font("helvetica", "", 10); pdf.cell(w_val, 8, f" {val}", 1, 1, 'L')
-
-    def seccion_titulo(titulo):
-        pdf.ln(4); pdf.set_font("helvetica", "B", 11); pdf.set_fill_color(0, 32, 96)
-        pdf.set_text_color(255, 255, 255); pdf.cell(190, 8, f"  {titulo}", 1, 1, 'L', True)
-        pdf.set_text_color(0, 0, 0)
-
-    seccion_titulo("DATOS DEL EVENTO ORIGINAL")
-    fila_completa("Regional", str(row.get(COL_REGIONAL, '')))
-    fila_completa("Dependencia", str(row.get(COL_DEP, '')))
-    fila_completa("Tipo de Evento", str(row.get(COL_TIPO_EV, '')))
-    fila_completa("Fecha Original", str(row.get(COL_FECHA, '')))
-    fila_completa("Horario", str(row.get(COL_HORARIO, '')))
-    fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
-    fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
-    desglose = _obtener_desglose_economico(row)
-    fila_completa("Subtotal Adicionales", f"${desglose['adicionales']:,.2f}")
-    fila_completa("Combustible Móvil", f"${desglose['combustible']:,.2f}")
-    fila_completa("Monto Total", f"${desglose['total']:,.2f}")
-
-    pdf.ln(15); pdf.set_font("helvetica", "", 10)
-    pdf.cell(0, 10, "_________________________________________________", ln=True, align="center")
-    pdf.cell(0, 5, "Firma y Aclaración del Administrador", ln=True, align="center")
-    
-    fecha_emision = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
-    pdf.ln(5); pdf.cell(0, 5, f"Reporte generado el: {fecha_emision}", ln=True, align="center")
-
-    tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
-    pdf.output(tmp_pdf.name)
-    return tmp_pdf.name
-
-def descargar_imagen_drive(url_or_id):
-    if not url_or_id: return None
-    try:
-        file_id = str(url_or_id).strip()
-        if file_id.startswith("data:image"):
-            try:
-                header, encoded = file_id.split(",", 1)
-                img = Image.open(BytesIO(base64.b64decode(encoded)))
-                out = BytesIO(); img.convert("RGB").save(out, format="JPEG", quality=50)
-                return BytesIO(out.getvalue())
-            except: return None
-        if file_id.startswith("http"):
-            match = re.search(r'/d/([a-zA-Z0-9-_]+)', file_id)
-            if match: file_id = match.group(1)
-            else:
-                match = re.search(r'id=([a-zA-Z0-9-_]+)', file_id)
-                if match: file_id = match.group(1)
-                else: return None
-        download_url = f"https://drive.google.com/thumbnail?id={file_id}&sz=w1000"
-        response = requests.get(download_url, stream=True, timeout=10)
-        if response.status_code == 200:
-            try:
-                img = Image.open(BytesIO(response.content)); img.verify() 
-                return BytesIO(response.content)
-            except: return None
+        _, drive_service = conectar_google()
+        request = drive_service.files().get_media(fileId=file_id)
+        file_bytes = BytesIO(request.execute())
+        return file_bytes
+    except Exception as e:
+        logger.error(f"Error descargando imagen de Drive ({file_id}): {e}")
         return None
-    except: return None
+
+def generar_qr_bytes(url: str) -> BytesIO:
+    qr = qrcode.QRCode(version=1, box_size=10, border=1)
+    qr.add_data(url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="#002060", back_color="white")
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+# --- GENERADOR DE PDF INDIVIDUAL ---
+def _montos_reales_fila(fila_s: pd.Series) -> tuple[float, float, float]:
+    desg = _obtener_desglose_economico(fila_s)
+    return desg["adicionales"], desg["combustible"], desg["total"]
 
 def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
-    pdf = FPDF(); pdf.add_page(); pdf.set_auto_page_break(auto=True, margin=15)
     id_actual = str(row.get(COL_ID_SERV, '')).strip()
     id_base = re.sub(r'_D\d+$', '', id_actual)
 
-    filas_evento = [row]
-    if df_todos is not None and not df_todos.empty and COL_ID_SERV in df_todos.columns and "_D" in id_actual:
-        hermanos = df_todos[df_todos[COL_ID_SERV].astype(str).str.strip().str.startswith(id_base + "_D")]
-        if len(hermanos) > 1:
-            hermanos = hermanos.sort_values(by=COL_ID_SERV)
-            filas_evento = [r for _, r in hermanos.iterrows()]
+    filas_evento = []
+    if df_todos is not None and not df_todos.empty and COL_ID_SERV in df_todos.columns:
+        df_hermanas = df_todos[
+            df_todos[COL_ID_SERV].astype(str).str.strip().apply(lambda x: re.sub(r'_D\d+$', '', x)) == id_base
+        ].copy()
+        if len(df_hermanas) > 1:
+            df_hermanas = df_hermanas.sort_values(by=COL_ID_SERV)
+            filas_evento = [r for _, r in df_hermanas.iterrows()]
+
+    if not filas_evento:
+        filas_evento = [row]
 
     es_multidia = len(filas_evento) > 1
-    titulo_sub = f"ID de Solicitud: {id_base} ({len(filas_evento)} Jornadas)" if es_multidia else f"ID de Solicitud: {id_actual}"
-    _cabecera_pdf(pdf, "INFORME DE SERVICIO ADICIONAL", titulo_sub, str(row.get(COL_REGIONAL, '')))
+    row_base = filas_evento[0]
 
-    def fila_tabla(lbl1, val1, lbl2, val2, w1=40, w2=55, w3=45, w4=50):
-        pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
-        pdf.cell(w1, 6, f" {lbl1}", 1, 0, 'L', True)
-        pdf.set_font("helvetica", "", 9); pdf.cell(w2, 6, f" {val1}", 1, 0, 'L')
-        pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
-        pdf.cell(w3, 6, f" {lbl2}", 1, 0, 'L', True)
-        pdf.set_font("helvetica", "", 9); pdf.cell(w4, 6, f" {val2}", 1, 1, 'L')
+    pdf = FPDF(); pdf.add_page()
+    pdf.set_fill_color(0, 32, 96); pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 13)
+    pdf.cell(0, 10, "POLICIA DE LA PROVINCIA DE LA RIOJA", ln=True, align="center", fill=True)
+    pdf.set_font("helvetica", "B", 10)
+    subtitulo_pdf = f"{str(row_base.get(COL_REGIONAL, 'REGIONAL')).upper()} - COMPROBANTE DE SERVICIO ADICIONAL"
+    if es_multidia:
+        subtitulo_pdf += f" ({len(filas_evento)} DIAS)"
+    pdf.cell(0, 7, subtitulo_pdf, ln=True, align="center", fill=True); pdf.ln(5)
 
-    def fila_completa(lbl, val, w_lbl=45, w_val=145):
-        pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
-        pdf.cell(w_lbl, 6, f" {lbl}", 1, 0, 'L', True)
-        pdf.set_font("helvetica", "", 9); pdf.cell(w_val, 6, f" {val}", 1, 1, 'L')
+    def seccion_titulo(t):
+        pdf.ln(3); pdf.set_fill_color(0, 32, 96); pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 10)
+        pdf.cell(0, 7, f"  {t}", ln=True, fill=True); pdf.set_text_color(0, 0, 0)
 
-    def seccion_titulo(titulo):
-        pdf.ln(2); pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(0, 32, 96)
-        pdf.set_text_color(255, 255, 255); pdf.cell(190, 6, f"  {titulo}", 1, 1, 'L', True)
-        pdf.set_text_color(0, 0, 0)
-
-    def _montos_reales_fila(r_fila):
-        desg = _obtener_desglose_economico(r_fila)
-        m_adic_col = _parsear_monto(r_fila.get('Monto Adicionales', 0), 0.0)
-        m_comb_col = _parsear_monto(r_fila.get('Monto Combustible', 0), 0.0)
-        m_tot_col = _parsear_monto(r_fila.get('Monto Total', 0), 0.0)
-        if m_adic_col > 0:
-            adic = m_adic_col
-            comb = m_comb_col
-        elif m_tot_col > 0:
-            comb = m_comb_col
-            adic = max(0.0, m_tot_col - comb)
+    def fila_tabla(k1, v1, k2="", v2=""):
+        pdf.set_fill_color(240, 244, 248); pdf.set_font("helvetica", "B", 9)
+        if k2:
+            pdf.cell(45, 6, f" {k1}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9); pdf.cell(50, 6, f" {str(v1)[:28]}", 1, 0, 'L')
+            pdf.set_font("helvetica", "B", 9); pdf.cell(45, 6, f" {k2}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9); pdf.cell(50, 6, f" {str(v2)[:28]}", 1, 1, 'L')
         else:
-            adic = desg['adicionales']
-            comb = desg['combustible']
-        return adic, comb, adic + comb
+            pdf.cell(45, 6, f" {k1}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9); pdf.cell(145, 6, f" {str(v1)}", 1, 1, 'L')
 
-    seccion_titulo("1. DATOS GENERALES DEL EVENTO")
-    fechas_unidas = " y ".join(dict.fromkeys(str(r.get(COL_FECHA, '')).strip() for r in filas_evento if str(r.get(COL_FECHA, '')).strip()))
-    horarios_unidos = " / ".join(dict.fromkeys(str(r.get(COL_HORARIO, '')).strip() for r in filas_evento if str(r.get(COL_HORARIO, '')).strip()))
-    eventos_unidos = " / ".join(dict.fromkeys(str(r.get(COL_TIPO_EV, '')).strip() for r in filas_evento if str(r.get(COL_TIPO_EV, '')).strip()))
-    fila_tabla("Regional", str(row.get(COL_REGIONAL, '')), "Dependencia", str(row.get(COL_DEP, '')))
-    fila_tabla("Fecha(s)", fechas_unidas, "Horario(s)", horarios_unidos)
-    fila_completa("Tipo de Evento", eventos_unidos)
-    fila_completa("Ubicación / Predio", str(row.get(COL_UBI, '')))
-    fila_completa("Organizador", str(row.get(COL_ORGANIZADOR, '')))
+    def fila_completa(k, v):
+        pdf.set_fill_color(240, 244, 248); pdf.set_font("helvetica", "B", 9)
+        pdf.cell(45, 6, f" {k}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9)
+        pdf.multi_cell(145, 6, f" {str(v)}", 1, 'L')
 
-    seccion_titulo("2. RECURSOS HUMANOS (MÓDULOS ASIGNADOS)")
+    seccion_titulo("1. IDENTIFICACIÓN Y ESTADO DEL EXPEDIENTE")
+    fila_tabla("ID Servicio", id_base, "Estado Central", row_base.get(COL_ESTADO_CENTRAL, ''))
+    fila_tabla("Regional", row_base.get(COL_REGIONAL, ''), "Dependencia", row_base.get(COL_DEP, ''))
+
+    seccion_titulo("2. DETALLES DEL EVENTO Y PERSONAL SOLICITADO")
+    if es_multidia:
+        fechas_unidas = " y ".join([str(r.get(COL_FECHA, '')).strip() for r in filas_evento])
+        tipos_unidos = " / ".join(dict.fromkeys([str(r.get(COL_TIPO_EV, '')).strip() for r in filas_evento]))
+        fila_completa("Tipo de Evento", tipos_unidos)
+        fila_completa("Fechas del Evento", fechas_unidas)
+    else:
+        fila_tabla("Tipo de Evento", row_base.get(COL_TIPO_EV, ''), "Fecha Evento", row_base.get(COL_FECHA, ''))
+        fila_tabla("Horario", row_base.get(COL_HORARIO, ''), "Duración", f"{row_base.get('Horas', '')} hs ({row_base.get('Modulos', '')} mód.)")
+    fila_completa("Predio / Lugar", str(row_base.get(COL_UBI, '')))
+    fila_completa("Organizador", f"{row_base.get(COL_ORGANIZADOR, '')} (CUIL: {row_base.get('CUIL Organizador', '')})")
+
     total_adic_evento = 0.0
     total_comb_evento = 0.0
+    total_jefes_ev = 0
+    total_subs_ev = 0
     total_moviles_ev = 0
     total_km_ev = 0.0
     total_litros_ev = 0.0
-    max_mod_ev = 1
 
     for idx_dia, r_dia in enumerate(filas_evento, start=1):
         adic_d, comb_d, _ = _montos_reales_fila(r_dia)
         total_adic_evento += adic_d
         total_comb_evento += comb_d
-        total_moviles_ev += int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
-        total_km_ev += _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
-        total_litros_ev += _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
-        try:
-            max_mod_ev = max(max_mod_ev, int(float(r_dia.get('Módulos', 1) or 1)))
-        except Exception:
-            pass
+        j_d = int(_parsear_monto(r_dia.get('Cant Jefes', 0), 0))
+        s_d = int(_parsear_monto(r_dia.get('Cant Subalternos', 0), 0))
+        mov_d = int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
+        km_d = _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
+        lit_d = _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
+        total_jefes_ev += j_d
+        total_subs_ev += s_d
+        total_moviles_ev += mov_d
+        total_km_ev += km_d
+        total_litros_ev += lit_d
 
         if es_multidia:
-            pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(226, 232, 240)
-            pdf.cell(
-                190, 6,
-                f" DÍA {idx_dia}: {r_dia.get(COL_FECHA, '')} ({r_dia.get(COL_HORARIO, '')}) - {r_dia.get(COL_ID_SERV, '')} | Adicionales: ${adic_d:,.2f}",
-                1, 1, 'L', True
+            fila_tabla(
+                f"Día {idx_dia} ({r_dia.get(COL_FECHA, '')})",
+                f"{r_dia.get(COL_HORARIO, '')}",
+                f"Efectivos ({j_d} J / {s_d} S)",
+                f"${adic_d:,.2f}",
             )
 
-        js_simple = int(float(r_dia.get('Jefes Simples', 0) or 0))
-        subs_simple = int(float(r_dia.get('Subalternos Simples', 0) or 0))
-        js_doble = int(float(r_dia.get('Jefes Dobles', 0) or 0))
-        subs_doble = int(float(r_dia.get('Subalternos Dobles', 0) or 0))
-        js_triple = int(float(r_dia.get('Jefes Triples', 0) or 0))
-        subs_triple = int(float(r_dia.get('Subalternos Triples', 0) or 0))
+    if es_multidia:
+        fila_tabla("Total Efectivos", f"{total_jefes_ev} Jefes / {total_subs_ev} Subalt.", "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
+    else:
+        fila_tabla("Cant. Jefes", f"{total_jefes_ev}", "Cant. Subalternos", f"{total_subs_ev}")
+        fila_tabla("Subtotal Adicionales", f"${total_adic_evento:,.2f}", "Total Efectivos", f"{total_jefes_ev + total_subs_ev}")
 
-        pdf.set_font("helvetica", "B", 9); pdf.set_fill_color(240, 244, 248)
-        pdf.cell(65, 6, " Módulo (Orden Mayor a Menor)", 1, 0, 'L', True)
-        pdf.cell(60, 6, " Jefes", 1, 0, 'L', True)
-        pdf.cell(65, 6, " Subalternos", 1, 1, 'L', True)
-
-        pdf.set_font("helvetica", "", 9)
-        if js_triple > 0 or subs_triple > 0:
-            pdf.cell(65, 6, " Triple (12h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_triple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_triple}", 1, 1, 'L')
-        if js_doble > 0 or subs_doble > 0:
-            pdf.cell(65, 6, " Doble (8h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_doble}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_doble}", 1, 1, 'L')
-        if js_simple > 0 or subs_simple > 0:
-            pdf.cell(65, 6, " Simple (4h)", 1, 0, 'L'); pdf.cell(60, 6, f" {js_simple}", 1, 0, 'L'); pdf.cell(65, 6, f" {subs_simple}", 1, 1, 'L')
-
-    fila_tabla("Módulos (Max)", str(max_mod_ev), "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
+    obs_texto = str(row_base.get(COL_OBS, '')).strip()
+    if obs_texto:
+        fila_completa("Observaciones", obs_texto)
 
     tiene_logistica = (total_moviles_ev > 0 or total_comb_evento > 0)
     num_sec = 3
@@ -1021,15 +1128,15 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
 
     seccion_titulo(f"{num_sec}. DATOS DE FACTURACIÓN Y PAGO")
     num_sec += 1
-    fila_completa("Pagado por", str(row.get('Pagador', '')))
-    fila_completa("CUIL / CUIT Facturación", str(row.get('CUIL Pagador', '')))
+    fila_completa("Pagado por", str(row_base.get('Pagador', '')))
+    fila_completa("CUIL / CUIT Facturación", str(row_base.get('CUIL Pagador', '')))
 
     seccion_titulo(f"{num_sec}. DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)")
-    col_hab = next((c for c in row.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
-    col_comp = next((c for c in row.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
-    col_cont = next((c for c in row.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
+    col_hab = next((c for c in row_base.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
+    col_comp = next((c for c in row_base.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
+    col_cont = next((c for c in row_base.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
 
-    url_hab = str(row.get(col_hab, "")); url_comp = str(row.get(col_comp, "")); url_cont = str(row.get(col_cont, ""))
+    url_hab = str(row_base.get(col_hab, "")); url_comp = str(row_base.get(col_comp, "")); url_cont = str(row_base.get(col_cont, ""))
 
     def link_pdf(etiqueta, url):
         pdf.set_fill_color(240, 244, 248); pdf.set_font("helvetica", "B", 9)
@@ -1071,734 +1178,485 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-def generar_excel_consolidado(df_servicios: pd.DataFrame) -> bytes:
-    df_ord = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA).reset_index(drop=True)
-    filas_resumen = []
-    filas_rrhh = []
-    filas_log = []
 
-    for _, r in df_ord.iterrows():
-        desg = _obtener_desglose_economico(r)
-        cant_mov = int(_parsear_monto(r.get("Cant Moviles", 0), 0))
-        km_mov = _parsear_monto(r.get("Km Movil", 0), 0.0)
-        precio_l = _parsear_monto(r.get("Precio Litro Combustible", 0), 0.0)
-        litros = _parsear_monto(r.get("Litros Combustible", 0), 0.0)
+# --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
+def _texto_pdf_seguro(texto) -> str:
+    if texto is None:
+        return ""
+    s = unicodedata.normalize("NFKD", str(texto)).encode("latin-1", "ignore").decode("latin-1")
+    return " ".join(s.split()).strip()
 
-        filas_resumen.append({
-            "ID Servicio": r.get(COL_ID_SERV, ""),
-            "Regional": r.get(COL_REGIONAL, ""),
-            "Dependencia": r.get(COL_DEP, ""),
-            "Fecha": r.get(COL_FECHA, ""),
-            "Horario": r.get(COL_HORARIO, ""),
-            "Evento": r.get(COL_TIPO_EV, ""),
-            "Predio": r.get(COL_UBI, ""),
-            "Organizador": r.get(COL_ORGANIZADOR, ""),
-            "Pagador": r.get("Pagador", ""),
-            "CUIL Pagador": r.get("CUIL Pagador", ""),
-            "Subtotal Adicionales ($)": round(desg["adicionales"], 2),
-            "Subtotal Combustible ($)": round(desg["combustible"], 2),
-            "Total Unificado ($)": round(desg["total"], 2),
-            "Estado": r.get(COL_ESTADO_CENTRAL, ""),
-        })
-
-        filas_rrhh.append({
-            "ID Servicio": r.get(COL_ID_SERV, ""),
-            "Dependencia": r.get(COL_DEP, ""),
-            "Fecha": r.get(COL_FECHA, ""),
-            "Evento": r.get(COL_TIPO_EV, ""),
-            "Jefes Triples (12h)": int(_parsear_monto(r.get("Jefes Triples", 0), 0)),
-            "Subalt. Triples (12h)": int(_parsear_monto(r.get("Subalternos Triples", 0), 0)),
-            "Jefes Dobles (8h)": int(_parsear_monto(r.get("Jefes Dobles", 0), 0)),
-            "Subalt. Dobles (8h)": int(_parsear_monto(r.get("Subalternos Dobles", 0), 0)),
-            "Jefes Simples (4h)": int(_parsear_monto(r.get("Jefes Simples", 0), 0)),
-            "Subalt. Simples (4h)": int(_parsear_monto(r.get("Subalternos Simples", 0), 0)),
-            "Total Jefes": int(_parsear_monto(r.get("Cant Jefes", 0), 0)),
-            "Total Subalternos": int(_parsear_monto(r.get("Cant Subalternos", 0), 0)),
-            "Subtotal Adicionales ($)": round(desg["adicionales"], 2),
-        })
-
-        filas_log.append({
-            "ID Servicio": r.get(COL_ID_SERV, ""),
-            "Dependencia": r.get(COL_DEP, ""),
-            "Fecha": r.get(COL_FECHA, ""),
-            "Evento": r.get(COL_TIPO_EV, ""),
-            "Predio": r.get(COL_UBI, ""),
-            "Cantidad Móviles": cant_mov,
-            "Recorrido Ida y Vuelta (km)": round(km_mov, 1),
-            "Valor Litro ($)": round(precio_l, 2),
-            "Litros Totales (L)": round(litros, 2),
-            "Subtotal Combustible ($)": round(desg["combustible"], 2),
-        })
-
-    df_res = pd.DataFrame(filas_resumen)
-    df_rh = pd.DataFrame(filas_rrhh)
-    df_lg = pd.DataFrame(filas_log)
-
-    if not df_res.empty:
-        df_res.loc[len(df_res)] = {
-            "ID Servicio": "TOTALES",
-            "Regional": "",
-            "Dependencia": "",
-            "Fecha": "",
-            "Horario": "",
-            "Evento": f"{len(filas_resumen)} servicios",
-            "Predio": "",
-            "Organizador": "",
-            "Pagador": "",
-            "CUIL Pagador": "",
-            "Subtotal Adicionales ($)": round(df_res["Subtotal Adicionales ($)"].sum(), 2),
-            "Subtotal Combustible ($)": round(df_res["Subtotal Combustible ($)"].sum(), 2),
-            "Total Unificado ($)": round(df_res["Total Unificado ($)"].sum(), 2),
-            "Estado": "",
-        }
-
-    out = BytesIO()
-    with pd.ExcelWriter(out, engine="openpyxl") as writer:
-        df_res.to_excel(writer, index=False, sheet_name="Resumen")
-        df_rh.to_excel(writer, index=False, sheet_name="Recursos Humanos")
-        df_lg.to_excel(writer, index=False, sheet_name="Combustible")
-    return out.getvalue()
-
-def _pdf_safe(valor) -> str:
-    txt = "" if valor is None else str(valor)
-    txt = (
-        txt.replace("🟢", "[OK] ")
-        .replace("🟡", "[PEND] ")
-        .replace("🔴", "[SUSP] ")
-    )
-    return txt.encode("latin-1", errors="replace").decode("latin-1")
-
-def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str) -> pd.DataFrame:
-    if df.empty or col_fecha not in df.columns:
-        return df
-
-    def _clave_fecha(val):
-        matches = re.findall(r"\d{2}/\d{2}/\d{4}", str(val))
-        fechas_validas = []
-        for m in matches:
-            try:
-                fechas_validas.append(datetime.datetime.strptime(m, "%d/%m/%Y").date())
-            except ValueError:
-                pass
-        if fechas_validas:
-            return (0, min(fechas_validas))
-        return (1, datetime.date.max)
-
-    df_copia = df.copy()
-    df_copia["_orden_fecha"] = df_copia[col_fecha].apply(_clave_fecha)
-    df_copia = df_copia.sort_values(by="_orden_fecha", ascending=True, kind="mergesort").drop(columns=["_orden_fecha"])
-    return df_copia
-
-def _alto_multilinea(pdf: FPDF, texto: str, ancho: float, alto_linea: float) -> float:
-    txt = _pdf_safe(texto).strip()
-    if not txt:
-        return alto_linea
-    lineas = pdf.multi_cell(ancho, alto_linea, txt, dry_run=True, output="LINES")
-    return max(alto_linea, len(lineas) * alto_linea)
-
-def _celda_ajustada(pdf: FPDF, x: float, y: float, ancho: float, alto_fila: float, alto_linea: float, texto: str, align: str = "L", fill: bool = False):
-    if fill:
-        pdf.rect(x, y, ancho, alto_fila, "F")
-    pdf.rect(x, y, ancho, alto_fila, "D")
-    pdf.set_xy(x + 1, y + 0.8)
-    pdf.multi_cell(max(1.0, ancho - 2), alto_linea, _pdf_safe(texto), border=0, align=align)
-
-def _resolver_encabezado_consolidado(df_servicios: pd.DataFrame, titulo_filtro: str = "", regional_usuario: str = "") -> str:
-    reg_usr = str(regional_usuario or "").strip()
-    if reg_usr and reg_usr.lower() not in ("todas", "todas las regionales", "observador", "central"):
-        return reg_usr.upper()
-    if df_servicios is not None and not df_servicios.empty and COL_REGIONAL in df_servicios.columns:
-        regs = sorted({str(x).strip() for x in df_servicios[COL_REGIONAL].dropna().tolist() if str(x).strip()})
-        if len(regs) == 1:
-            return regs[0].upper()
-        if len(regs) > 1:
-            return "OFICINA DE ADICIONALES"
-    if titulo_filtro and "todas las regionales" not in str(titulo_filtro).lower():
-        primera_parte = str(titulo_filtro).split("|")[0].strip()
-        if primera_parte and primera_parte.lower() != "filtrado":
-            return primera_parte.upper()
-    return "OFICINA DE ADICIONALES"
+def _ajustar_texto_celda(pdf: FPDF, texto: str, ancho_celda: float) -> str:
+    txt = _texto_pdf_seguro(texto)
+    ancho_util = max(8.0, ancho_celda - 3.0)
+    if pdf.get_string_width(txt) <= ancho_util:
+        return txt
+    while len(txt) > 1 and pdf.get_string_width(txt + "..") > ancho_util:
+        txt = txt[:-1]
+    return (txt + "..") if txt else ""
 
 def generar_pdf_consolidado(
     df_servicios: pd.DataFrame,
     df_asist: pd.DataFrame = None,
-    incluir_comprobantes: bool = True,
-    incluir_asistencias: bool = True,
-    titulo_filtro: str = "",
-    regional_usuario: str = "",
+    titulo_rango: str = "TODOS LOS PERÍODOS",
+    df_total: pd.DataFrame = None,
 ) -> str:
-    df_servicios = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
+    df_orden = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
+    df_universo = df_total if (df_total is not None and not df_total.empty) else df_orden
 
     pdf = FPDF(orientation="L", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
 
-    conteo_asist = {}
-    if df_asist is not None and not df_asist.empty and COL_ID_SERV in df_asist.columns:
-        conteo_asist = df_asist.groupby(COL_ID_SERV).size().to_dict()
-
-    col_comp = next((c for c in df_servicios.columns if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
-    col_est_cent = next((c for c in df_servicios.columns if "Estado Central" in str(c)), "Estado Central")
-
-    pdf.set_margins(10, 10, 10)
-    pdf.add_page(orientation="L")
-    reg_cab = _pdf_safe(_resolver_encabezado_consolidado(df_servicios, titulo_filtro, regional_usuario))
+    # Encabezado institucional horizontal (ancho útil 277 mm)
     pdf.set_fill_color(0, 32, 96)
-    pdf.rect(0, 0, 297, 16, "F")
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("helvetica", "B", 10)
-    pdf.set_xy(10, 5)
-    pdf.cell(277, 6, f"POLICIA DE LA PROVINCIA DE LA RIOJA - {reg_cab}", ln=True, align="C")
-    pdf.set_text_color(0, 0, 0)
-    pdf.ln(8)
     pdf.set_font("helvetica", "B", 13)
-    pdf.cell(0, 7, "PLANILLA DE CONTROL DE SERVICIOS (PARA TACHAR)", ln=True, align="C")
-    pdf.set_font("helvetica", "I", 9)
-    pdf.set_text_color(90, 90, 90)
-    pdf.cell(0, 5, _pdf_safe(f"Filtro: {titulo_filtro or 'Seleccion actual'}  |  Total: {len(df_servicios)} servicios"), ln=True, align="C")
-    pdf.set_text_color(0, 0, 0)
-    pdf.ln(4)
+    pdf.cell(0, 9, _texto_pdf_seguro("POLICÍA DE LA PROVINCIA DE LA RIOJA - PLANILLA CONSOLIDADA DE SERVICIOS ADICIONALES"), ln=True, align="C", fill=True)
 
-    anchos_h1 = [11, 36, 22, 38, 90, 20, 20, 22, 18]
-    headers_h1 = ["[ ]", "ID Servicio", "Fecha", "Dependencia", "Evento / Predio", "Adic.", "Comb.", "Total", "Asist."]
-    aligs_h1 = ["C", "L", "L", "L", "L", "R", "R", "R", "C"]
+    pdf.set_fill_color(0, 51, 102)
+    pdf.set_font("helvetica", "B", 9)
+    fecha_emision = datetime.datetime.now().strftime("%d/%m/%Y %H:%M hs")
+    pdf.cell(0, 6.5, _texto_pdf_seguro(f"FILTRO / PERÍODO: {titulo_rango.upper()}   |   EMISIÓN: {fecha_emision}"), ln=True, align="C", fill=True)
+    pdf.ln(3)
 
-    pdf.set_font("helvetica", "B", 8)
-    pdf.set_fill_color(0, 32, 96)
-    pdf.set_text_color(255, 255, 255)
-    for w_col, h_txt, al in zip(anchos_h1, headers_h1, aligs_h1):
-        pdf.cell(w_col, 7, f" {h_txt}" if al == "L" else h_txt, 1, 0, al, True)
-    pdf.ln(7)
-    pdf.set_text_color(0, 0, 0)
+    # Cálculo de totales generales
+    total_servicios = len(df_orden)
+    total_jefes = 0
+    total_subs = 0
+    total_moviles = 0
+    total_litros = 0.0
+    total_adicionales = 0.0
+    total_combustible = 0.0
+    total_monto = 0.0
+    for _, r in df_orden.iterrows():
+        total_jefes += int(_parsear_monto(r.get("Cant Jefes", 0), 0))
+        total_subs += int(_parsear_monto(r.get("Cant Subalternos", 0), 0))
+        total_moviles += int(_parsear_monto(r.get("Cant Moviles", 0), 0))
+        total_litros += _parsear_monto(r.get("Litros Combustible", 0), 0.0)
+        desglose = _obtener_desglose_economico(r)
+        total_adicionales += desglose["adicionales"]
+        total_combustible += desglose["combustible"]
+        total_monto += desglose["total"]
 
-    pdf.set_font("helvetica", "", 8)
-    alto_lin_h1 = 4.5
-    acum_adic = 0.0
-    acum_comb = 0.0
-    acum_total = 0.0
+    # Resumen ejecutivo en banda superior
+    pdf.set_fill_color(240, 244, 248)
+    pdf.set_text_color(0, 32, 96)
+    pdf.set_font("helvetica", "B", 8.5)
+    resumen_txt = (
+        f"   Servicios: {total_servicios}   |   "
+        f"Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} S)   |   "
+        f"Móviles: {total_moviles} ({total_litros:.1f} L)   |   "
+        f"Adicionales: ${total_adicionales:,.2f}   |   "
+        f"Combustible: ${total_combustible:,.2f}   |   "
+        f"TOTAL GENERAL: ${total_monto:,.2f}"
+    )
+    pdf.cell(0, 7, _texto_pdf_seguro(resumen_txt), border=1, ln=True, align="C", fill=True)
+    pdf.ln(3)
 
-    for _, r in df_servicios.iterrows():
-        id_s = str(r.get(COL_ID_SERV, ""))
-        fec_s = str(r.get(COL_FECHA, ""))
-        dep_s = str(r.get(COL_DEP, ""))
-        ev_txt = f"{r.get(COL_TIPO_EV, '')} - {r.get(COL_UBI, '')}".strip(" -")
-        n_asist = int(conteo_asist.get(str(r.get(COL_ID_SERV, "")).strip(), 0))
-        asist_txt = f"{n_asist} ef." if n_asist > 0 else "Pend."
+    # Tabla horizontal (suma exacta = 277 mm)
+    columnas_cfg = [
+        ("ID Servicio", 25, "L"),
+        ("Fecha", 19, "C"),
+        ("Dependencia", 29, "L"),
+        ("Evento", 35, "L"),
+        ("Predio / Lugar", 31, "L"),
+        ("Horario", 25, "C"),
+        ("Efect.", 17, "C"),
+        ("Mov/Lts", 20, "C"),
+        ("Subt. Adic.", 23, "R"),
+        ("Subt. Comb.", 22, "R"),
+        ("Total Unif.", 31, "R"),
+    ]
 
-        desglose_r = _obtener_desglose_economico(r)
-        acum_adic += desglose_r["adicionales"]
-        acum_comb += desglose_r["combustible"]
-        acum_total += desglose_r["total"]
+    def dibujar_cabecera_tabla():
+        pdf.set_fill_color(0, 32, 96)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("helvetica", "B", 7.5)
+        for tit, ancho, align in columnas_cfg:
+            pdf.cell(ancho, 6.5, _texto_pdf_seguro(tit), border=1, align=align, fill=True)
+        pdf.ln()
+        pdf.set_text_color(0, 0, 0)
 
-        vals_fila = [
-            "[  ]",
-            id_s,
-            fec_s,
-            dep_s,
-            ev_txt,
-            f"${desglose_r['adicionales']:,.0f}",
-            f"${desglose_r['combustible']:,.0f}",
-            f"${desglose_r['total']:,.0f}",
-            asist_txt,
+    dibujar_cabecera_tabla()
+
+    pdf.set_font("helvetica", "", 7.2)
+    for idx, (_, row) in enumerate(df_orden.iterrows()):
+        if pdf.get_y() > 184:
+            pdf.add_page()
+            dibujar_cabecera_tabla()
+            pdf.set_font("helvetica", "", 7.2)
+
+        if idx % 2 == 1:
+            pdf.set_fill_color(248, 250, 252)
+            fill = True
+        else:
+            pdf.set_fill_color(255, 255, 255)
+            fill = False
+
+        j_num = int(_parsear_monto(row.get("Cant Jefes", 0), 0))
+        s_num = int(_parsear_monto(row.get("Cant Subalternos", 0), 0))
+        mov_num = int(_parsear_monto(row.get("Cant Moviles", 0), 0))
+        lit_num = _parsear_monto(row.get("Litros Combustible", 0), 0.0)
+        desglose = _obtener_desglose_economico(row)
+
+        mov_txt = f"{mov_num}m/{lit_num:.1f}L" if (mov_num > 0 or lit_num > 0) else "-"
+
+        valores = [
+            str(row.get(COL_ID_SERV, "")),
+            str(row.get(COL_FECHA, "")),
+            str(row.get(COL_DEP, "")),
+            str(row.get(COL_TIPO_EV, "")),
+            str(row.get(COL_UBI, "")),
+            str(row.get(COL_HORARIO, "")),
+            f"{j_num}J/{s_num}S",
+            mov_txt,
+            f"${desglose['adicionales']:,.2f}",
+            f"${desglose['combustible']:,.2f}",
+            f"${desglose['total']:,.2f}",
         ]
-        alto_fila = max(
-            7.0,
-            max(_alto_multilinea(pdf, v, w_c - 2, alto_lin_h1) + 1.6 for v, w_c in zip(vals_fila, anchos_h1))
-        )
 
-        if pdf.get_y() + alto_fila > pdf.h - 16:
-            pdf.add_page(orientation="L")
-            pdf.set_font("helvetica", "B", 8)
-            pdf.set_fill_color(0, 32, 96)
-            pdf.set_text_color(255, 255, 255)
-            for w_col, h_txt, al in zip(anchos_h1, headers_h1, aligs_h1):
-                pdf.cell(w_col, 7, f" {h_txt}" if al == "L" else h_txt, 1, 0, al, True)
-            pdf.ln(7)
-            pdf.set_text_color(0, 0, 0)
-            pdf.set_font("helvetica", "", 8)
+        for (_, ancho, align), val in zip(columnas_cfg, valores):
+            txt_celda = _ajustar_texto_celda(pdf, val, ancho)
+            pdf.cell(ancho, 5.8, txt_celda, border=1, align=align, fill=fill)
+        pdf.ln()
 
-        x_curr = pdf.get_x()
-        y_curr = pdf.get_y()
-        for v, w_col, al in zip(vals_fila, anchos_h1, aligs_h1):
-            _celda_ajustada(pdf, x_curr, y_curr, w_col, alto_fila, alto_lin_h1, v, align=al, fill=False)
-            x_curr += w_col
-        pdf.set_xy(10, y_curr + alto_fila)
-
-    pdf.set_font("helvetica", "B", 8)
+    # Fila de totales al pie de la tabla
+    if pdf.get_y() > 184:
+        pdf.add_page()
     pdf.set_fill_color(232, 245, 233)
-    pdf.cell(sum(anchos_h1[:5]), 7.5, f" TOTALES GENERALES ({len(df_servicios)} SERVICIOS)", 1, 0, "R", True)
-    pdf.cell(anchos_h1[5], 7.5, f"${acum_adic:,.0f}", 1, 0, "R", True)
-    pdf.cell(anchos_h1[6], 7.5, f"${acum_comb:,.0f}", 1, 0, "R", True)
-    pdf.cell(anchos_h1[7], 7.5, f"${acum_total:,.0f}", 1, 0, "R", True)
-    pdf.cell(anchos_h1[8], 7.5, "-", 1, 1, "C", True)
+    pdf.set_text_color(0, 32, 96)
+    pdf.set_font("helvetica", "B", 7.5)
+    ancho_etiqueta = sum(w for _, w, _ in columnas_cfg[:6])
+    pdf.cell(ancho_etiqueta, 6.5, _texto_pdf_seguro(f"TOTALES ({total_servicios} SERVICIOS)"), border=1, align="R", fill=True)
+    pdf.cell(columnas_cfg[6][1], 6.5, f"{total_jefes}J/{total_subs}S", border=1, align="C", fill=True)
+    pdf.cell(columnas_cfg[7][1], 6.5, f"{total_moviles}m/{total_litros:.1f}L", border=1, align="C", fill=True)
+    pdf.cell(columnas_cfg[8][1], 6.5, f"${total_adicionales:,.2f}", border=1, align="R", fill=True)
+    pdf.cell(columnas_cfg[9][1], 6.5, f"${total_combustible:,.2f}", border=1, align="R", fill=True)
+    pdf.cell(columnas_cfg[10][1], 6.5, f"${total_monto:,.2f}", border=1, align="R", fill=True)
+    pdf.ln()
 
-    pdf.set_margins(10, 10, 10)
-    for _, row in df_servicios.iterrows():
-        pdf.add_page(orientation="P")
-        id_full = _pdf_safe(str(row.get(COL_ID_SERV, "")))
-        id_raw = str(row.get(COL_ID_SERV, "")).strip()
-        reg_fila = _pdf_safe(str(row.get(COL_REGIONAL, "")).strip() or reg_cab)
-        _cabecera_pdf(pdf, "DETALLE DE SERVICIO Y COMPROBANTE", f"ID: {id_full}", reg_fila)
+    # --- DETALLE INDIVIDUAL Y DOCUMENTACIÓN ADJUNTA POR CADA SERVICIO ---
+    df_asist_norm = pd.DataFrame()
+    if df_asist is not None and not df_asist.empty and COL_ID_SERV in df_asist.columns:
+        df_asist_norm = df_asist.copy()
+        df_asist_norm[COL_ID_SERV] = df_asist_norm[COL_ID_SERV].astype(str).str.strip()
 
-        pdf.set_font("helvetica", "B", 10)
-        pdf.cell(0, 7, "[  ] MARCAR COMO TRATADO / LISTO", ln=True)
-        pdf.ln(1)
-
-        def fila_d(lbl, val):
-            w_lbl = 42.0
-            w_val = 148.0
-            alto_lin = 5.0
-            pdf.set_font("helvetica", "B", 9)
-            alt_l = _alto_multilinea(pdf, lbl, w_lbl - 2, alto_lin) + 1.6
-            pdf.set_font("helvetica", "", 9)
-            alt_v = _alto_multilinea(pdf, val, w_val - 2, alto_lin) + 1.6
-            alto_fila = max(6.5, alt_l, alt_v)
-
-            if pdf.get_y() + alto_fila > pdf.h - 14:
-                pdf.add_page(orientation="P")
-
-            x_ini = pdf.get_x()
-            y_ini = pdf.get_y()
-
-            pdf.set_font("helvetica", "B", 9)
-            pdf.set_fill_color(240, 244, 248)
-            _celda_ajustada(pdf, x_ini, y_ini, w_lbl, alto_fila, alto_lin, lbl, align="L", fill=True)
-
-            pdf.set_font("helvetica", "", 9)
-            _celda_ajustada(pdf, x_ini + w_lbl, y_ini, w_val, alto_fila, alto_lin, val, align="L", fill=False)
-
-            pdf.set_xy(10, y_ini + alto_fila)
-
+    for idx_srv, (_, row) in enumerate(df_orden.iterrows(), start=1):
+        pdf.add_page()
+        id_srv = str(row.get(COL_ID_SERV, "")).strip()
         desglose_row = _obtener_desglose_economico(row)
+
+        pdf.set_fill_color(0, 32, 96)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("helvetica", "B", 11)
+        pdf.cell(
+            0,
+            8,
+            _texto_pdf_seguro(f"EXPEDIENTE {idx_srv}/{total_servicios}: {id_srv}  -  {row.get(COL_TIPO_EV, '')}"),
+            ln=True,
+            align="L",
+            fill=True,
+        )
+        pdf.set_text_color(0, 0, 0)
+        pdf.ln(2)
+
+        def fila_d(etq, val):
+            pdf.set_fill_color(240, 244, 248)
+            pdf.set_font("helvetica", "B", 8.5)
+            pdf.cell(48, 6, _texto_pdf_seguro(f" {etq}"), border=1, align="L", fill=True)
+            pdf.set_font("helvetica", "", 8.5)
+            pdf.multi_cell(229, 6, _texto_pdf_seguro(f" {val}"), border=1, align="L")
+
+        fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
+        fila_d("Fecha y Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')} ({row.get('Horas', '')} hs / {row.get('Modulos', '')} mod.)")
+        fila_d("Predio / Ubicacion", f"{row.get(COL_UBI, '')}")
+        fila_d("Organizador", f"{row.get(COL_ORGANIZADOR, '')} (CUIL/CUIT: {row.get('CUIL Organizador', '')})")
+        fila_d("Pagador / Facturacion", f"{row.get('Pagador', '')} (CUIL/CUIT: {row.get('CUIL Pagador', '')})")
+        fila_d(
+            "Personal y Adicionales",
+            f"Jefes: {row.get('Cant Jefes', 0)}  |  Subalternos: {row.get('Cant Subalternos', 0)}  |  Subtotal Adic.: ${desglose_row['adicionales']:,.2f}",
+        )
         cant_mov_row = int(_parsear_monto(row.get("Cant Moviles", 0), 0))
         km_mov_row = _parsear_monto(row.get("Km Movil", 0), 0.0)
         litros_row = _parsear_monto(row.get("Litros Combustible", 0), 0.0)
+        if cant_mov_row > 0 or desglose_row["combustible"] > 0:
+            fila_d(
+                "Recursos Logisticos",
+                f"Moviles: {cant_mov_row} | Km (ida y vuelta): {km_mov_row:.1f} | Litros: {litros_row:.2f} L  |  Subtotal Comb.: ${desglose_row['combustible']:,.2f}",
+            )
+        fila_d("MONTO TOTAL UNIFICADO", f"${desglose_row['total']:,.2f}   |   Estado: {row.get(COL_ESTADO_CENTRAL, '')}")
 
-        fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
-        fila_d("Fecha / Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')}")
-        fila_d("Evento / Ubicacion", f"{row.get(COL_TIPO_EV, '')}  |  {row.get(COL_UBI, '')}")
-        fila_d("Organizador", row.get(COL_ORGANIZADOR, ""))
-        fila_d("Pagador / CUIL", f"{row.get('Pagador', '')}  ({row.get('CUIL Pagador', '')})")
-        fila_d(
-            "Recursos Humanos",
-            f"Jefes: {row.get('Cant Jefes', 0)} | Subalt.: {row.get('Cant Subalternos', 0)}  |  Subtotal Adic.: ${desglose_row['adicionales']:,.2f}",
-        )
-        fila_d(
-            "Recursos Logisticos",
-            f"Moviles: {cant_mov_row} | Km (ida y vuelta): {km_mov_row:.1f} | Litros: {litros_row:.2f} L  |  Subtotal Comb.: ${desglose_row['combustible']:,.2f}",
-        )
-        fila_d("MONTO TOTAL UNIFICADO", f"${desglose_row['total']:,.2f}")
-        fila_d("Estado Central", row.get(col_est_cent, ""))
+        obs_srv = str(row.get(COL_OBS, "")).strip()
+        if obs_srv:
+            fila_d("Observaciones", obs_srv)
 
-        url_comp = str(row.get(col_comp, "")).strip()
-        fila_d("Link Comprobante", url_comp if url_comp.startswith("http") else "No adjuntado")
+        # Efectivos asignados (si existe asistencia cargada para este ID)
+        if not df_asist_norm.empty and id_srv:
+            df_ef = df_asist_norm[df_asist_norm[COL_ID_SERV] == id_srv]
+            if not df_ef.empty:
+                pdf.ln(3)
+                pdf.set_fill_color(0, 51, 102)
+                pdf.set_text_color(255, 255, 255)
+                pdf.set_font("helvetica", "B", 9)
+                pdf.cell(0, 6.5, _texto_pdf_seguro(f"  NÓMINA DE EFECTIVOS EN ASISTENCIA ({len(df_ef)})"), ln=True, fill=True)
+                pdf.set_text_color(0, 0, 0)
 
-        if incluir_asistencias:
-            pdf.ln(3)
-            pdf.set_font("helvetica", "B", 9)
-            pdf.set_fill_color(0, 32, 96)
-            pdf.set_text_color(255, 255, 255)
-            pdf.cell(190, 6, f"  PLANILLA DE ASISTENCIA CARGADA ({id_full})", 1, 1, "L", True)
-            pdf.set_text_color(0, 0, 0)
-
-            df_ev_asist = pd.DataFrame()
-            if df_asist is not None and not df_asist.empty and COL_ID_SERV in df_asist.columns:
-                df_ev_asist = df_asist[df_asist[COL_ID_SERV].astype(str).str.strip() == id_raw]
-
-            if df_ev_asist.empty:
-                pdf.set_font("helvetica", "I", 8)
-                pdf.cell(190, 6, " Sin personal registrado en Asistencia Digital para este servicio.", 1, 1, "L")
-            else:
-                anchos_a = [42, 26, 38, 64, 20]
-                headers_a = ["Puesto", "DNI", "Jerarquia", "Nombre y Apellido", "Firma"]
-                aligs_a = ["L", "L", "L", "L", "C"]
-
+                cols_ef = [("Jerarquía", 42), ("Apellido y Nombre", 95), ("DNI", 32), ("Turno / Módulo", 48), ("Hora Firma", 60)]
+                pdf.set_fill_color(230, 236, 245)
                 pdf.set_font("helvetica", "B", 8)
-                pdf.set_fill_color(230, 235, 245)
-                for w_c, h_t, al in zip(anchos_a, headers_a, aligs_a):
-                    pdf.cell(w_c, 6, f" {h_t}" if al == "L" else h_t, 1, 0, al, True)
-                pdf.ln(6)
+                for tit_e, w_e in cols_ef:
+                    pdf.cell(w_e, 6, _texto_pdf_seguro(tit_e), border=1, align="C", fill=True)
+                pdf.ln()
 
-                pdf.set_font("helvetica", "", 8)
-                for _, a_row in df_ev_asist.iterrows():
-                    puesto_txt = str(a_row.get("Puesto Asignado", ""))
-                    dni_txt = str(a_row.get("DNI", ""))
-                    jer_txt = str(a_row.get("Jerarquía", a_row.get("Jerarquia", "")))
-                    nom_txt = str(a_row.get("Nombre y Apellido", ""))
-                    firma_val = str(a_row.get("Enlace Firma", "")).strip()
-                    firma_txt = "Si" if (firma_val.startswith("data:image") or firma_val.startswith("http")) else "-"
+                pdf.set_font("helvetica", "", 7.8)
+                for _, r_ef in df_ef.iterrows():
+                    if pdf.get_y() > 186:
+                        pdf.add_page()
+                    vals_ef = [
+                        str(r_ef.get("Jerarquia", "")),
+                        str(r_ef.get("Apellido_Nombre", "")),
+                        str(r_ef.get("DNI", "")),
+                        str(r_ef.get("Turno_Modulo", "")),
+                        str(r_ef.get("Marca_Temporal", "")),
+                    ]
+                    for (_, w_e), v_e in zip(cols_ef, vals_ef):
+                        pdf.cell(w_e, 5.5, _ajustar_texto_celda(pdf, v_e, w_e), border=1, align="L")
+                    pdf.ln()
 
-                    vals_a = [puesto_txt, dni_txt, jer_txt, nom_txt, firma_txt]
-                    alt_a = max(
-                        6.0,
-                        max(_alto_multilinea(pdf, v, w_c - 2, 4.5) + 1.6 for v, w_c in zip(vals_a, anchos_a))
-                    )
-                    if pdf.get_y() + alt_a > pdf.h - 14:
-                        pdf.add_page(orientation="P")
+        # Enlaces y anexos visuales de Drive (Comprobante, Habilitación, Contrato)
+        col_hab = next((c for c in row.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
+        col_comp = next((c for c in row.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
+        col_cont = next((c for c in row.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
 
-                    x_a = pdf.get_x()
-                    y_a = pdf.get_y()
-                    for v, w_c, al in zip(vals_a, anchos_a, aligs_a):
-                        _celda_ajustada(pdf, x_a, y_a, w_c, alt_a, 4.5, v, align=al, fill=False)
-                        x_a += w_c
-                    pdf.set_xy(10, y_a + alt_a)
+        docs_srv = [
+            ("Comprobante de Pago", str(row.get(col_comp, "")).strip()),
+            ("Habilitación Municipal", str(row.get(col_hab, "")).strip()),
+            ("Contrato", str(row.get(col_cont, "")).strip()),
+        ]
 
-        if incluir_comprobantes and url_comp.startswith("http"):
-            img_data = descargar_imagen_drive(url_comp)
-            if img_data:
-                try:
-                    img = Image.open(img_data)
-                    if img.mode in ("RGBA", "P"):
-                        img = img.convert("RGB")
-                    pdf.ln(4)
-                    pdf.set_font("helvetica", "B", 10)
-                    pdf.set_text_color(0, 32, 96)
-                    pdf.cell(0, 7, f"COMPROBANTE DE PAGO - {id_full}", ln=True, align="C")
-                    pdf.set_text_color(0, 0, 0)
-                    pdf.ln(2)
+        pdf.ln(3)
+        pdf.set_fill_color(0, 51, 102)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("helvetica", "B", 9)
+        pdf.cell(0, 6.5, _texto_pdf_seguro("  DOCUMENTACIÓN RESPALDATORIA ADJUNTA"), ln=True, fill=True)
+        pdf.set_text_color(0, 0, 0)
 
-                    y_actual = pdf.get_y()
-                    alto_disponible = max(60, 275 - y_actual)
-                    ancho_max = 180
-                    w_img, h_img = img.size
-                    ratio = h_img / w_img
-                    alto_render = ancho_max * ratio
-                    if alto_render > alto_disponible:
-                        alto_render = alto_disponible
-                        ancho_max = alto_render / ratio
-                    x_pos = (210 - ancho_max) / 2
+        for tit_doc, url_doc in docs_srv:
+            pdf.set_fill_color(240, 244, 248)
+            pdf.set_font("helvetica", "B", 8.5)
+            pdf.cell(55, 6, _texto_pdf_seguro(f" {tit_doc}"), border=1, align="L", fill=True)
+            pdf.set_font("helvetica", "", 8.5)
+            if url_doc.startswith("http"):
+                pdf.set_text_color(0, 102, 204)
+                pdf.cell(222, 6, " [ Abrir documento en Google Drive ]", border=1, align="L", link=url_doc)
+                pdf.set_text_color(0, 0, 0)
+            else:
+                pdf.set_text_color(120, 120, 120)
+                pdf.cell(222, 6, " No adjuntado", border=1, align="L")
+                pdf.set_text_color(0, 0, 0)
+            pdf.ln()
 
-                    tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-                    img.save(tmp_img.name, format="JPEG", quality=60)
-                    pdf.image(tmp_img.name, x=x_pos, y=y_actual, w=ancho_max, h=alto_render)
-                    os.unlink(tmp_img.name)
-                except Exception as e:
-                    logger.error(f"Error adjuntando comprobante en consolidado: {e}")
-                    pdf.ln(4)
-                    pdf.set_font("helvetica", "I", 9)
-                    pdf.cell(0, 7, "No se pudo incrustar la imagen del comprobante (ver link arriba).", ln=True)
+        for tit_doc, url_doc in docs_srv:
+            if not url_doc.startswith("http"):
+                continue
+            img_data = descargar_imagen_drive(url_doc)
+            if not img_data:
+                continue
+            try:
+                img = Image.open(img_data)
+                if img.mode in ("RGBA", "P"):
+                    img = img.convert("RGB")
+                pdf.add_page()
+                pdf.set_font("helvetica", "B", 11)
+                pdf.set_text_color(0, 32, 96)
+                pdf.cell(0, 8, _texto_pdf_seguro(f"ANEXO {id_srv}: {tit_doc.upper()}"), ln=True, align="C")
+                pdf.ln(3)
+                ancho_max = 265.0
+                alto_max = 175.0
+                ancho_img, alto_img = img.size
+                proporcion = alto_img / ancho_img
+                alto_render = ancho_max * proporcion
+                if alto_render > alto_max:
+                    alto_render = alto_max
+                    ancho_max = alto_render / proporcion
+                x = (297.0 - ancho_max) / 2.0
+                tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                img.save(tmp_img.name, format="JPEG")
+                pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render)
+                os.unlink(tmp_img.name)
+            except Exception as e:
+                logger.error(f"Error incrustando anexo en consolidado ({id_srv} - {tit_doc}): {e}")
 
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
 
-def _parsear_fecha_corta(valor) -> datetime.date | None:
-    if isinstance(valor, datetime.datetime):
-        return valor.date()
-    if isinstance(valor, datetime.date):
-        return valor
-    txt = str(valor or "")
-    matches = re.findall(r"\d{2}/\d{2}/\d{4}", txt)
-    for m in matches:
-        try:
-            return datetime.datetime.strptime(m, "%d/%m/%Y").date()
-        except ValueError:
-            pass
-    return None
-
 def _bloque_consolidado_ui(
     df_filtrado: pd.DataFrame,
     df_asist: pd.DataFrame,
-    rango_txt: str,
-    prefijo_key: str,
+    titulo_rango: str,
+    key_prefix: str,
     df_total: pd.DataFrame = None,
 ):
-    base_filtrados = df_filtrado if df_filtrado is not None else pd.DataFrame()
-
-    key_hist = f"hist_cons_{prefijo_key}"
-    if key_hist not in str_lit.session_state:
-        str_lit.session_state[key_hist] = pd.DataFrame()
-
-    if not base_filtrados.empty:
-        hist_prev = str_lit.session_state[key_hist]
-        if hist_prev.empty:
-            str_lit.session_state[key_hist] = base_filtrados.copy()
-        else:
-            combinado = pd.concat([hist_prev, base_filtrados], ignore_index=True)
-            if COL_ID_SERV in combinado.columns:
-                combinado = combinado.drop_duplicates(subset=[COL_ID_SERV], keep="last")
-            else:
-                combinado = combinado.drop_duplicates()
-            str_lit.session_state[key_hist] = combinado
-
-    if df_total is not None and not df_total.empty:
-        base_amplia = df_total.copy()
-    elif not str_lit.session_state[key_hist].empty:
-        base_amplia = str_lit.session_state[key_hist].copy()
-    else:
-        base_amplia = base_filtrados.copy()
-
-    if base_filtrados.empty and base_amplia.empty:
+    str_lit.markdown("#### 📑 Reporte Consolidado (PDF Formal)")
+    if df_filtrado.empty:
+        str_lit.info("No hay servicios en el filtro actual para consolidar.")
         return
 
-    def _uid_fila(r: pd.Series, pos: int) -> str:
-        id_v = str(r.get(COL_ID_SERV, "")).strip()
-        fec_v = str(r.get(COL_FECHA, "")).strip()
-        ev_v = str(r.get(COL_TIPO_EV, "")).strip()
-        dep_v = str(r.get(COL_DEP, "")).strip()
-        return f"{id_v}__{fec_v}__{ev_v}__{dep_v}__{pos}"
+    df_universo = df_total if (df_total is not None and not df_total.empty) else df_filtrado
+    df_ids_unicos = _ordenar_df_por_fecha_asc(df_universo, COL_FECHA)
 
-    with str_lit.expander("🖨️ Generar Reporte Consolidado (PDF o Excel)"):
-        df_todo_ord = _ordenar_df_por_fecha_asc(base_amplia, COL_FECHA).reset_index(drop=True)
+    opciones_ids = []
+    mapa_opcion_id = {}
+    for _, r in df_ids_unicos.iterrows():
+        id_val = str(r.get(COL_ID_SERV, "")).strip()
+        if not id_val or id_val in mapa_opcion_id.values():
+            continue
+        etq = f"{id_val} | {r.get(COL_FECHA, '')} - {r.get(COL_DEP, '')} ({r.get(COL_TIPO_EV, '')})"
+        opciones_ids.append(etq)
+        mapa_opcion_id[etq] = id_val
 
-        mapa_todos = {}
-        for pos, r in df_todo_ord.iterrows():
-            id_val = str(r.get(COL_ID_SERV, "")).strip()
-            fec_val = str(r.get(COL_FECHA, "")).strip()
-            ev_val = str(r.get(COL_TIPO_EV, "")).strip()
-            ubi_val = str(r.get(COL_UBI, "")).strip()
-            dep_val = str(r.get(COL_DEP, "")).strip()
-            detalle_ev = f"{ev_val} - {ubi_val}".strip(" -")
-            texto_item = f"{fec_val} | {id_val} | {detalle_ev} ({dep_val})"
-            uid = _uid_fila(r, pos)
-            clave_chk = f"chk_anexo_{prefijo_key}_{uid}"
-            mapa_todos[uid] = {
-                "clave_chk": clave_chk,
-                "texto": texto_item,
-                "fila": r,
-            }
-
-        key_reset_lista = f"reset_claves_{prefijo_key}"
-        claves_a_resetear = str_lit.session_state.pop(key_reset_lista, None)
-        if claves_a_resetear:
-            for c_reset in claves_a_resetear:
-                str_lit.session_state[c_reset] = False
-
-        fechas_validas = [
-            d for d in (_parsear_fecha_corta(v) for v in df_todo_ord.get(COL_FECHA, []))
-            if d is not None
-        ]
-        min_f = min(fechas_validas) if fechas_validas else datetime.date.today()
-        max_f = max(fechas_validas) if fechas_validas else datetime.date.today()
-        limite_min = min(min_f - datetime.timedelta(days=60), datetime.date(2024, 1, 1))
-        limite_max = max(max_f + datetime.timedelta(days=60), datetime.date.today() + datetime.timedelta(days=30))
-
-        key_fecha_activa = f"fecha_cons_activa_{prefijo_key}"
-        if key_fecha_activa not in str_lit.session_state:
-            str_lit.session_state[key_fecha_activa] = False
-
-        str_lit.markdown("**1. Elegí un día puntual o un rango de fechas:**")
-        c_f1, c_f2 = str_lit.columns(2)
-        with c_f1:
-            f_desde = str_lit.date_input(
-                "Desde",
-                value=min_f,
-                min_value=limite_min,
-                max_value=limite_max,
-                key=f"f_desde_cons_{prefijo_key}",
-            )
-        with c_f2:
-            f_hasta = str_lit.date_input(
-                "Hasta",
-                value=min_f,
-                min_value=limite_min,
-                max_value=limite_max,
-                key=f"f_hasta_cons_{prefijo_key}",
-            )
-
-        if f_desde > f_hasta:
-            str_lit.warning("La fecha 'Desde' no puede ser mayor que 'Hasta'.")
-            return
-
-        if str_lit.button("🔍 Mostrar servicios de esta fecha / rango", key=f"btn_ver_fecha_{prefijo_key}"):
-            str_lit.session_state[key_fecha_activa] = True
-
-        key_last_rango = f"last_rango_cons_{prefijo_key}"
-        rango_actual = (f_desde, f_hasta)
-        if str_lit.session_state.get(key_last_rango) != rango_actual:
-            str_lit.session_state[key_last_rango] = rango_actual
-            if f"init_rango_{prefijo_key}" in str_lit.session_state:
-                str_lit.session_state[key_fecha_activa] = True
-            else:
-                str_lit.session_state[f"init_rango_{prefijo_key}"] = True
-
-        mostrar_servicios = bool(str_lit.session_state.get(key_fecha_activa, False))
-
-        if mostrar_servicios:
-            filas_visibles = []
-            for pos, r in df_todo_ord.iterrows():
-                d_fila = _parsear_fecha_corta(r.get(COL_FECHA, ""))
-                if d_fila is not None and f_desde <= d_fila <= f_hasta:
-                    uid = _uid_fila(r, pos)
-                    filas_visibles.append((uid, mapa_todos[uid]["texto"]))
-
-            titulo_cons = (
-                f"Fecha {f_desde.strftime('%d/%m/%Y')}"
-                if f_desde == f_hasta
-                else f"Rango {f_desde.strftime('%d/%m/%Y')} al {f_hasta.strftime('%d/%m/%Y')}"
-            )
-
-            str_lit.markdown(f"**2. Servicios encontrados ({titulo_cons}):**")
-
-            if not filas_visibles:
-                str_lit.info("No hay servicios cargados para esa fecha o rango.")
-            else:
-                b1, b2 = str_lit.columns(2)
-                with b1:
-                    if str_lit.button("☑️ Marcar todos de este tramo", key=f"btn_marcar_tramo_{prefijo_key}"):
-                        for uid, _ in filas_visibles:
-                            str_lit.session_state[mapa_todos[uid]["clave_chk"]] = True
-                        str_lit.rerun()
-                with b2:
-                    if str_lit.button("⬜ Desmarcar este tramo", key=f"btn_desmarcar_tramo_{prefijo_key}"):
-                        str_lit.session_state[key_reset_lista] = [
-                            mapa_todos[uid]["clave_chk"] for uid, _ in filas_visibles
-                        ]
-                        str_lit.rerun()
-
-                for uid, texto_item in filas_visibles:
-                    clave_chk = mapa_todos[uid]["clave_chk"]
-                    if clave_chk not in str_lit.session_state:
-                        str_lit.session_state[clave_chk] = False
-                    str_lit.checkbox(texto_item, key=clave_chk)
-
-        uids_anexados = [
-            uid for uid, info in mapa_todos.items()
-            if bool(str_lit.session_state.get(info["clave_chk"], False))
-        ]
-
-        if uids_anexados:
-            str_lit.markdown("---")
-            c_res1, c_res2 = str_lit.columns([3, 1])
-            with c_res1:
-                str_lit.markdown(f"**📌 Servicios anexados para el informe ({len(uids_anexados)}):**")
-            with c_res2:
-                if str_lit.button("🗑️ Limpiar selección", key=f"btn_limpiar_todo_{prefijo_key}"):
-                    str_lit.session_state[key_reset_lista] = [
-                        info["clave_chk"] for info in mapa_todos.values()
-                    ]
-                    str_lit.rerun()
-
-            filas_sel = []
-            for uid in uids_anexados:
-                info = mapa_todos[uid]
-                str_lit.caption(f"• {info['texto']}")
-                filas_sel.append(info["fila"])
-            df_para_pdf = pd.DataFrame(filas_sel).reset_index(drop=True)
-            titulo_final = f"Selección anexada ({len(df_para_pdf)} servicios)"
-        else:
-            df_para_pdf = pd.DataFrame()
-            titulo_final = rango_txt
-
-        if not df_para_pdf.empty:
-            c_opt1, c_opt2 = str_lit.columns(2)
-            with c_opt1:
-                incluir_comp = str_lit.checkbox("Incluir comprobante de pago", value=True, key=f"chk_comp_{prefijo_key}")
-            with c_opt2:
-                incluir_asist = str_lit.checkbox("Incluir planillas de asistencia", value=True, key=f"chk_asist_{prefijo_key}")
-
-            col_dl1, col_dl2 = str_lit.columns(2)
-            with col_dl1:
-                if str_lit.button("📄 Armar PDF Consolidado", key=f"btn_armar_{prefijo_key}"):
-                    reg_usuario_actual = str(str_lit.session_state.get("regional", "") or "").strip()
-                    with str_lit.spinner("Armando PDF consolidado..."):
-                        ruta_pdf = generar_pdf_consolidado(
-                            df_para_pdf,
-                            df_asist=df_asist,
-                            incluir_comprobantes=incluir_comp,
-                            incluir_asistencias=incluir_asist,
-                            titulo_filtro=titulo_final,
-                            regional_usuario=reg_usuario_actual,
-                        )
-                        with open(ruta_pdf, "rb") as f:
-                            bytes_pdf = f.read()
-                        os.unlink(ruta_pdf)
-
-                        nombre_cons = f"Consolidado_Servicios_{datetime.date.today().strftime('%Y%m%d')}.pdf"
-                        str_lit.download_button(
-                            label=f"⬇️ Descargar {nombre_cons}",
-                            data=bytes_pdf,
-                            file_name=nombre_cons,
-                            mime="application/pdf",
-                            key=f"dl_pdf_{prefijo_key}",
-                        )
-            with col_dl2:
-                try:
-                    excel_bytes = generar_excel_consolidado(df_para_pdf)
-                    nombre_xlsx = f"Rendicion_Adicionales_{datetime.date.today().strftime('%Y%m%d')}.xlsx"
-                    str_lit.download_button(
-                        label=f"📊 Descargar Excel ({nombre_xlsx})",
-                        data=excel_bytes,
-                        file_name=nombre_xlsx,
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        key=f"dl_xlsx_{prefijo_key}",
-                    )
-                except Exception as e:
-                    str_lit.caption(f"Excel no disponible: {e}")
-
-def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, horario_evento, ubicacion_evento, regional_evento=""):
-    url_qr = f"{URL_APPS_SCRIPT}?action=liquidar_qr&id_servicio={requests.utils.quote(str(id_servicio))}"
-    qr_img = qrcode.make(url_qr)
-    buf_qr = BytesIO()
-    qr_img.save(buf_qr, format="PNG")
-    qr_b64 = base64.b64encode(buf_qr.getvalue()).decode("utf-8")
-
-    html = "<html><head><meta charset='utf-8'>"
-    html += "<style>"
-    html += "body { font-family: Arial, sans-serif; padding: 20px; background: #f4f7f9; }"
-    html += ".card { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); max-width: 800px; margin: auto; }"
-    html += ".header { display: flex; justify-content: space-between; align-items: center; text-align: left; border-bottom: 3px solid #002060; padding-bottom: 10px; margin-bottom: 20px; }"
-    html += ".header h1 { color: #002060; font-size: 18px; margin: 0; }"
-    html += ".header h2 { color: #b71c1c; font-size: 14px; margin: 5px 0; }"
-    html += ".info { background: #f8f9fa; padding: 15px; border-radius: 6px; margin-bottom: 20px; border-left: 4px solid #002060; font-size: 14px; }"
-    html += ".seccion-box { border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px; margin-bottom: 20px; background: #ffffff; }"
-    html += ".seccion-titulo { color: white; padding: 8px 12px; border-radius: 5px; font-weight: bold; margin-bottom: 10px; font-size: 14px; letter-spacing: 0.5px; }"
-    html += ".bg-triple { background: #4a148c; }"
-    html += ".bg-doble { background: #003366; }"
-    html += ".bg-simple { background: #1e7e34; }"
-    html += "table { width: 100%; border-collapse: collapse; }"
-    html += "th { background: #002060; color: white; padding: 10px; text-align: left; font-size: 13px; }"
-    html += "td { padding: 10px; border-bottom: 1px solid #e2e8f0; font-size: 13px; vertical-align: middle; }"
-    html += ".dni { font-family: monospace; font-weight: bold; font-size: 14px; background: #e9ecef; padding: 4px 8px; border-radius: 4px; user-select: all; color: #000; }"
-    html += ".firma { max-width: 150px; max-height: 70px; }"
-    html += "@media print { body { background: white; padding: 0; } .card { box-shadow: none; } button { display: none; } }"
-    html += "</style></head><body>"
-
-    reg_subtitulo = str(regional_evento).upper() if regional_evento else "POLICÍA DE LA PROVINCIA DE LA RIOJA"
-    html += "<div class='card'>"
-    html += "<div style='text-align: right;'><button onclick='window.print()' style='padding: 8px 16px; background: #002060; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;'>🖨️ Imprimir / Guardar PDF</button></div>"
-    html += "<div class='header'>"
-    html += "<div>"
-    html += "<h1>POLICÍA DE LA PROVINCIA DE LA RIOJA</h1>"
-    html += f"<h2>{reg_subtitulo}</h2>"
-    html += "<p>Planilla de Asistencia - Servicio Adicional</p>"
-    html += "</div>"
-    html += f"<div style='text-align:center;'><img src='data:image/png;base64,{qr_b64}' style='width:105px; height:105px; border:1px solid #cbd5e1; border-radius:6px; padding:3px;' alt='QR Liquidación'><div style='font-size:10px; color:#555; margin-top:2px;'>Escanear para liquidar</div></div>"
-    html += "</div>"
-
-    html += "<div class='info'>"
-    html += f"<b>Evento:</b> {tipo_evento} &nbsp; | &nbsp; <b>Fecha:</b> {fecha_evento} &nbsp; | &nbsp; <b>Horario:</b> {horario_evento}<br>"
-    html += f"<b>Ubicación:</b> {ubicacion_evento} &nbsp; | &nbsp; <b>ID Servicio:</b> {id_servicio}"
-    html += "</div>"
-
-    if df_asistentes.empty or 'Puesto Asignado' not in df_asistentes.columns:
-        html += "<div style='text-align: center; padding: 40px; border: 2px dashed #ccc; border-radius: 8px; margin-top: 20px;'>"
-        html += "<h3 style='color: #666;'>No hay asistentes cargados en esta planilla todavía.</h3>"
-        html += "</div></div></body></html>"
-        return html
-
-    df_triples = df_asistentes[df_asistentes['Puesto Asignado'].astype(str).str.contains("Triple", case=False, na=False)]
-    df_dobles = df_asistentes[df_asistentes['Puesto Asignado'].astype(str).str.contains("Doble", case=False, na=False)]
-    df_simples = df_asistentes[df_asistentes['Puesto Asignado'].astype(str).str.contains("Simple", case=False, na=False)]
-    df_otros = df_asistentes[
-        ~df_asistentes['Puesto Asignado'].astype(str).str.contains("Triple", case=False, na=False) &
-        ~df_asistentes['Puesto Asignado'].astype(str).str.contains("Doble", case=False, na=False) &
-        ~df_asistentes['Puesto Asignado'].astype(str).str.contains("Simple", case=False, na=False)
+    ids_default = [
+        etq for etq, id_val in mapa_opcion_id.items()
+        if id_val in set(df_filtrado[COL_ID_SERV].astype(str).str.strip().tolist())
     ]
 
-    def armar_tabla(df_seccion):
-        tabla = "<table><tr><th>Puesto</th><th>DNI</th><th>Jerarquía</th><th>Nombre y Apellido</th><th>Firma</th></tr>"
-        for _, row in df_seccion.iterrows():
-            tabla += "<tr>"
-            tabla += f"<td>{row.get('Puesto Asignado', '')}</td>"
-            tabla += f"<td><span class='dni'>{row.get('DNI', '')}</span></td>"
-            tabla += f"<td>{row.get('Jerarquía', '')}</td>"
-            tabla += f"<td>{row.get('Nombre y Apellido', '')}</td>"
-            firma_val = str(row.get("Enlace Firma", ""))
-            if firma_val.startswith("data:image"): tabla += f"<td><img src='{firma_val}' class='firma' alt='Firma'></td>"
-            elif firma_val.startswith("http"): tabla += f"<td><a href='{firma_val}' target='_blank'>Ver Firma</a></td>"
-            else: tabla += "<td>(Sin firma)</td>"
-            tabla += "</tr>"
-        return tabla + "</table>"
+    seleccion_etqs = str_lit.multiselect(
+        "Seleccioná uno, varios o todos los servicios (podés agregar o quitar manualmente):",
+        options=opciones_ids,
+        default=ids_default,
+        key=f"ms_cons_{key_prefix}",
+    )
+
+    if not seleccion_etqs:
+        str_lit.warning("Seleccioná al menos un servicio para generar el consolidado.")
+        return
+
+    ids_elegidos = [mapa_opcion_id[e] for e in seleccion_etqs]
+    df_a_consolidar = df_universo[df_universo[COL_ID_SERV].astype(str).str.strip().isin(ids_elegidos)].copy()
+
+    total_sel = sum(_obtener_desglose_economico(r)["total"] for _, r in df_a_consolidar.iterrows())
+    total_ef_sel = sum(
+        int(_parsear_monto(r.get("Cant Jefes", 0), 0)) + int(_parsear_monto(r.get("Cant Subalternos", 0), 0))
+        for _, r in df_a_consolidar.iterrows()
+    )
+    str_lit.caption(
+        f"Servicios seleccionados: **{len(df_a_consolidar)}** | Efectivos totales: **{total_ef_sel}** | Monto acumulado: **${total_sel:,.2f}**"
+    )
+
+    if str_lit.button("📊 Generar PDF Consolidado", key=f"btn_cons_{key_prefix}"):
+        with str_lit.spinner("Armando planilla consolidada con detalles y adjuntos..."):
+            ruta_cons = generar_pdf_consolidado(
+                df_a_consolidar,
+                df_asist=df_asist,
+                titulo_rango=titulo_rango,
+                df_total=df_universo,
+            )
+            with open(ruta_cons, "rb") as f:
+                pdf_bytes = f.read()
+            os.unlink(ruta_cons)
+            fecha_hoy = datetime.date.today().strftime("%Y%m%d")
+            str_lit.download_button(
+                label="⬇️ Descargar Planilla Consolidada (PDF)",
+                data=pdf_bytes,
+                file_name=f"Consolidado_Servicios_{fecha_hoy}.pdf",
+                mime="application/pdf",
+                key=f"dl_cons_{key_prefix}",
+            )
+
+# --- GENERADOR DE REPORTE DE ASISTENCIA WEB (HTML) ---
+def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horario_ev, predio_ev, regional_ev) -> str:
+    df = df_asist_ev.copy()
+    
+    def extraer_hora(marca):
+        partes = str(marca).split(" ")
+        return partes[1][:5] if len(partes) > 1 else str(marca)
+        
+    df["Hora_Firma"] = df["Marca_Temporal"].apply(extraer_hora)
+    df["Turno_Norm"] = df["Turno_Modulo"].astype(str).str.strip().str.upper()
+
+    df_triples = df[df["Turno_Norm"].str.contains("TRIPLE")]
+    df_dobles = df[df["Turno_Norm"].str.contains("DOBLE")]
+    df_simples = df[df["Turno_Norm"].str.contains("SIMPLE")]
+    df_otros = df[~df["Turno_Norm"].str.contains("TRIPLE|DOBLE|SIMPLE")]
+
+    def armar_tabla(sub_df):
+        filas = ""
+        for idx, (_, r) in enumerate(sub_df.iterrows(), 1):
+            filas += f"""
+            <tr>
+                <td style="text-align: center; font-weight: bold;">{idx}</td>
+                <td>{r.get('Jerarquia', '')}</td>
+                <td><b>{r.get('Apellido_Nombre', '')}</b></td>
+                <td style="text-align: center;">{r.get('DNI', '')}</td>
+                <td style="text-align: center; color: #1e7e34; font-weight: bold;">{r.get('Hora_Firma', '')} hs</td>
+            </tr>
+            """
+        return f"""
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 40px; text-align: center;">N°</th>
+                    <th style="width: 140px;">Jerarquía</th>
+                    <th>Apellido y Nombre</th>
+                    <th style="width: 100px; text-align: center;">DNI</th>
+                    <th style="width: 90px; text-align: center;">Hora Firma</th>
+                </tr>
+            </thead>
+            <tbody>{filas}</tbody>
+        </table>
+        """
+
+    html = f"""
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Planilla de Asistencia - {tipo_evento}</title>
+        <style>
+            body {{ font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; margin: 0; padding: 20px; }}
+            .container {{ max-width: 850px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }}
+            .header {{ background: #002060; color: white; padding: 20px; text-align: center; border-radius: 8px; border-bottom: 4px solid #D4AF37; }}
+            .header h1 {{ margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px; }}
+            .header p {{ margin: 5px 0 0; font-size: 14px; color: #e2e8f0; }}
+            .info-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #f1f5f9; padding: 15px; border-radius: 8px; margin: 20px 0; font-size: 13px; border-left: 4px solid #002060; }}
+            .info-grid div b {{ color: #002060; }}
+            .seccion-box {{ margin-top: 25px; }}
+            .seccion-titulo {{ padding: 8px 15px; color: white; font-weight: bold; font-size: 14px; border-radius: 6px 6px 0 0; }}
+            .bg-triple {{ background: #8B0000; }}
+            .bg-doble {{ background: #003366; }}
+            .bg-simple {{ background: #1e7e34; }}
+            table {{ width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 13px; }}
+            th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }}
+            th {{ background: #f8fafc; color: #002060; font-weight: bold; }}
+            tr:nth-child(even) {{ background: #f8fafc; }}
+            .btn-print {{ background: #002060; color: white; border: none; padding: 12px 24px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; display: block; width: 100%; margin-bottom: 20px; }}
+            .btn-print:hover {{ background: #003366; }}
+            @media print {{
+                body {{ background: white; padding: 0; }}
+                .container {{ box-shadow: none; padding: 0; max-width: 100%; }}
+                .btn-print {{ display: none; }}
+            }}
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <button class="btn-print" onclick="window.print()">🖨️ IMPRIMIR O GUARDAR COMO PDF</button>
+            <div class="header">
+                <h1>POLICÍA DE LA PROVINCIA DE LA RIOJA</h1>
+                <p>{str(regional_ev).upper()} - PLANILLA OFICIAL DE ASISTENCIA DIGITAL</p>
+            </div>
+            <div class="info-grid">
+                <div><b>ID Servicio:</b> {id_servicio}</div>
+                <div><b>Fecha:</b> {fecha_ev}</div>
+                <div><b>Evento:</b> {tipo_evento}</div>
+                <div><b>Horario:</b> {horario_ev}</div>
+                <div style="grid-column: span 2;"><b>Predio / Lugar:</b> {predio_ev}</div>
+                <div style="grid-column: span 2;"><b>Total Efectivos Presentes:</b> {len(df)} efectivos</div>
+            </div>
+    """
 
     if not df_triples.empty:
         html += f"<div class='seccion-box'><div class='seccion-titulo bg-triple'>TURNO TRIPLE (12h)</div>{armar_tabla(df_triples)}</div>"
@@ -1809,646 +1667,471 @@ def generar_reporte_html(df_asistentes, id_servicio, tipo_evento, fecha_evento, 
     if not df_otros.empty:
         html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>OTROS PUESTOS</div>{armar_tabla(df_otros)}</div>"
 
+    html += """
+    <div style='margin-top: 28px; border: 1.5px solid #002060; border-radius: 8px; padding: 16px 20px; background: #f8fafc; page-break-inside: avoid;'>
+        <div style='font-weight: bold; color: #002060; font-size: 13px; text-transform: uppercase; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 16px;'>
+            Conformidad del Encargado del Evento / Servicio
+        </div>
+        <div style='display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap;'>
+            <div style='flex: 1.4; min-width: 220px; font-size: 13px; line-height: 2.2;'>
+                <div><b>Apellido y Nombre Completo:</b> ________________________________________</div>
+                <div><b>D.N.I. N°:</b> ____________________________</div>
+            </div>
+            <div style='flex: 1; min-width: 200px; text-align: center;'>
+                <div style='height: 68px; border: 1px dashed #64748b; border-radius: 6px; background: #ffffff; margin-bottom: 6px;'></div>
+                <div style='font-size: 12px; font-weight: bold; color: #334155;'>Firma y Aclaración del Encargado del Evento</div>
+            </div>
+        </div>
+    </div>
+    """
+
     html += "</div></body></html>"
     return html
 
-def _render_modulos(max_modulos: int, counter: int, dia_num: int = 1):
-    labels_base = ["Simple (4h)", "Doble (8h)", "Triple (12h)"]
-    labels_ordenados = labels_base[:max_modulos][::-1]
-    jefes_dict, subs_dict = {}, {}
-    if dia_num > 1: str_lit.markdown(f"##### Cantidades para el Día {dia_num}")
-    for label in labels_ordenados:
-        str_lit.markdown(f"**Turno {label}**")
-        c1, c2 = str_lit.columns(2)
-        with c1: j = str_lit.number_input(f"Jefes ({label}) - Día {dia_num}", 0, step=1, key=f"j_{label}_{counter}_{dia_num}")
-        with c2: s = str_lit.number_input(f"Subalternos ({label}) - Día {dia_num}", 0, step=1, key=f"s_{label}_{counter}_{dia_num}")
-        if "Simple" in label: jefes_dict[0] = int(j); subs_dict[0] = int(s)
-        elif "Doble" in label: jefes_dict[1] = int(j); subs_dict[1] = int(s)
-        elif "Triple" in label: jefes_dict[2] = int(j); subs_dict[2] = int(s)
-    return [jefes_dict.get(i, 0) for i in range(3)], [subs_dict.get(i, 0) for i in range(3)]
-
-# --- VISTA DE COLABORADOR ---
-def vista_colaborador():
-    nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Personal Policial")
-    regional_usuario = str(str_lit.session_state.get("regional", "")).strip()
-    dep_usuario = str(str_lit.session_state.get("dependencia", "")).strip()
-    saludo = obtener_saludo(nombre_efectivo)
-    tarifas = cargar_parametros_tarifas()
+# --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE ---
+def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
+    str_lit.markdown(f"**{titulo}**")
+    opciones = ["➕ Cargar nuevo / Escribir manual"]
+    mapa_datos = {}
     
-    str_lit.sidebar.markdown(f"👤 **{nombre_efectivo}**")
-    str_lit.sidebar.caption(f"📍 {regional_usuario} | {dep_usuario}")
-    boton_refrescar()
-    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
-
-    str_lit.markdown(f"### {saludo}")
-    seccion_col = str_lit.radio(
-        "Navegación",
-        ["🟢 Nuevo", "📲 Enlaces", "⏳ Escaneos", "📜 Historial"],
-        horizontal=True,
-        label_visibility="collapsed",
-        key="nav_col",
+    if not df_memoria.empty and "nombre" in df_memoria.columns and "cuil" in df_memoria.columns:
+        for _, r in df_memoria.iterrows():
+            nom = str(r.get("nombre", "")).strip()
+            cuil_val = str(r.get("cuil", "")).strip()
+            if nom:
+                etiqueta = f"{nom} (CUIL: {cuil_val})"
+                opciones.append(etiqueta)
+                mapa_datos[etiqueta] = (nom, cuil_val)
+                
+    seleccion = str_lit.selectbox(
+        f"Buscar en historial ({titulo})",
+        options=opciones,
+        key=f"sel_{prefijo}_{counter}",
+        label_visibility="collapsed"
     )
+    
+    nom_default, cuil_default = mapa_datos.get(seleccion, ("", ""))
+    
+    c1, c2 = str_lit.columns(2)
+    with c1:
+        nombre_final = str_lit.text_input(
+            f"Nombre y Apellido ({prefijo})", 
+            value=nom_default, 
+            key=f"in_nom_{prefijo}_{seleccion}_{counter}"
+        )
+    with c2:
+        cuil_final = str_lit.text_input(
+            f"CUIL / CUIT 11 dígitos ({prefijo})", 
+            value=cuil_default, 
+            max_chars=11, 
+            key=f"in_cuil_{prefijo}_{seleccion}_{counter}"
+        )
+    return nombre_final, cuil_final
+
+# --- GESTIÓN DE ACCESO ---
+def vista_login():
+    c1, c2, c3 = str_lit.columns([1, 1.4, 1])
+    with c2:
+        str_lit.markdown("### 🔐 Acceso Institucional")
+        if str_lit.session_state.cambio_clave_requerido:
+            str_lit.warning("⚠️ Primer ingreso detectado. Debe establecer su contraseña personal.")
+            with str_lit.form("form_clave"):
+                n1 = str_lit.text_input("Nueva Contraseña (mín. 4 caracteres)", type="password")
+                n2 = str_lit.text_input("Confirmar Contraseña", type="password")
+                if str_lit.form_submit_button("💾 Guardar Contraseña e Ingresar", use_container_width=True):
+                    if len(n1) < 4 or n1 != n2: str_lit.error("Las contraseñas no coinciden o son muy cortas.")
+                    else:
+                        with str_lit.spinner("Actualizando..."):
+                            res = _post_apps_script({"action": "cambiar_password", "dni": str_lit.session_state.usuario_dni, "nueva_password": n1})
+                            if res.get("status") == "success":
+                                str_lit.session_state.cambio_clave_requerido = False
+                                str_lit.session_state.autenticado = True
+                                str_lit.query_params["sid"] = f"{str_lit.session_state.usuario_dni}:{_generar_token_sesion(str_lit.session_state.usuario_dni)}"
+                                registrar_auditoria(str_lit.session_state.nombre_apellido, "Cambio de Clave", "Primer ingreso exitoso")
+                                str_lit.cache_data.clear(); str_lit.rerun()
+                            else: str_lit.error(f"Error: {res.get('message')}")
+            return
+
+        with str_lit.form("form_login"):
+            dni = str_lit.text_input("N° de DNI (sin puntos)")
+            pwd = str_lit.text_input("Contraseña", type="password")
+            if str_lit.form_submit_button("Ingresar al Sistema", use_container_width=True):
+                if not dni.strip(): str_lit.warning("Ingrese su DNI."); return
+                with str_lit.spinner("Verificando credenciales..."):
+                    data = cargar_usuarios_df()
+                    if data.empty: str_lit.error("No se pudo conectar con la base de datos."); return
+                    data.columns = [str(c).strip().lower() for c in data.columns]
+                    user = data[data["dni"].astype(str).str.strip() == dni.strip()]
+                    if user.empty: str_lit.error("DNI no registrado.")
+                    else:
+                        u = user.iloc[0]
+                        rol_raw = str(u.get("rol", "")).strip()
+                        rol_norm = "Colaborador" if rol_raw.lower() in ("colabrador", "colaborador") else rol_raw
+                        col_nombre = next((c for c in u.index if "nombre" in str(c).lower()), data.columns[1])
+                        nombre_real = str(u.get(col_nombre, f"DNI: {dni}")).strip()
+                        
+                        str_lit.session_state.usuario_dni = dni.strip()
+                        str_lit.session_state.regional = str(u.get("regional", "")).strip()
+                        str_lit.session_state.dependencia = str(u.get("dependencia", "")).strip()
+                        str_lit.session_state.rol = rol_norm
+                        str_lit.session_state.nombre_apellido = nombre_real
+                        
+                        clave_guardada = str(u.get("password", "")).strip()
+                        if not clave_guardada:
+                            str_lit.session_state.cambio_clave_requerido = True; str_lit.rerun()
+                        elif pwd.strip() == clave_guardada:
+                            str_lit.session_state.autenticado = True
+                            str_lit.query_params["sid"] = f"{dni.strip()}:{_generar_token_sesion(dni.strip())}"
+                            registrar_auditoria(nombre_real, "Inicio de Sesión", f"Rol: {rol_norm} | {str_lit.session_state.dependencia}")
+                            str_lit.rerun()
+                        else: str_lit.error("Contraseña incorrecta.")
+
+# --- FORMULARIO REUTILIZABLE DE CARGA ---
+def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre_efectivo):
+    str_lit.subheader(f"📝 Solicitud de Servicio - {dependencia_fija}")
+    
+    df_org = cargar_organizadores_df()
+    df_pag = cargar_pagadores_df()
+    df_predios = cargar_predios_df()
+    tarifas_act = cargar_parametros_tarifas()
     counter = str_lit.session_state.form_counter
 
-    df_all_serv = cargar_servicios_df()
-    df_asist = cargar_asistencia_digital_df()
-    if not df_all_serv.empty:
-        df_propio = df_all_serv.copy()
-        if COL_REGIONAL in df_propio.columns and regional_usuario:
-            df_propio = df_propio[df_propio[COL_REGIONAL].astype(str).str.strip() == regional_usuario]
-        if COL_DEP in df_propio.columns and dep_usuario.lower() not in ("", "regional", "todas"):
-            df_propio = df_propio[df_propio[COL_DEP].astype(str).str.strip() == dep_usuario]
-    else:
-        df_propio = pd.DataFrame()
-
-    if seccion_col == "🟢 Nuevo":
-        str_lit.subheader("Solicitud de Servicio Adicional")
-        str_lit.info(
-            f"**Regional:** {regional_usuario} | **Dependencia:** {dep_usuario}  \n"
-            f"Tarifas vigentes: Jefe **${tarifas['precio_jefe']:,.0f}** | Subalterno **${tarifas['precio_sub']:,.0f}** (por módulo de 4h)"
+    cant_dias = int(
+        str_lit.radio(
+            "Duración del evento (cantidad de días):",
+            options=[1, 2],
+            format_func=lambda d: "1 día" if d == 1 else "2 días (ej. Sábado y Domingo)",
+            horizontal=True,
+            key=f"cant_dias_{counter}",
         )
-        
-        if dep_usuario.lower() in ("", "regional", "todas"):
-            dep_a_cargar = str_lit.text_input("Dependencia del Servicio", key=f"dep_manual_{counter}")
+    )
+    if cant_dias > 1:
+        str_lit.info("📅 Evento de 2 días: cada jornada tendrá su propio horario, efectivos y asignación de móviles, consolidándose en un único comprobante.")
+
+    c1, c2 = str_lit.columns(2)
+    with c1:
+        tipo_ev = str_lit.text_input("Tipo de Evento *", placeholder="Ej. Rally, Baile, Fútbol", key=f"tipo_{counter}")
+    with c2:
+        predios_dep = []
+        mapa_km_predio = {}
+        if not df_predios.empty and "predio" in df_predios.columns:
+            sub_p = df_predios
+            if "dependencia" in df_predios.columns:
+                sub_p_dep = df_predios[df_predios["dependencia"].astype(str).str.strip().str.lower() == str(dependencia_fija).strip().lower()]
+                if not sub_p_dep.empty:
+                    sub_p = sub_p_dep
+            for _, rp in sub_p.iterrows():
+                nom_p = str(rp.get("predio", "")).strip()
+                if nom_p and nom_p not in mapa_km_predio:
+                    predios_dep.append(nom_p)
+                    mapa_km_predio[nom_p] = _parsear_monto(rp.get("km_ida_vuelta", 0), 0.0)
+
+        opciones_predio = ["➕ Escribir nuevo predio / lugar"] + predios_dep
+        predio_sel = str_lit.selectbox(
+            "Predio / Lugar frecuente",
+            options=opciones_predio,
+            key=f"pred_sel_{counter}",
+        )
+        if predio_sel == "➕ Escribir nuevo predio / lugar":
+            predio = str_lit.text_input("Nombre del Predio / Lugar *", key=f"pred_{counter}")
+            km_sugerido_predio = 0.0
         else:
-            dep_a_cargar = dep_usuario
+            predio = predio_sel
+            km_sugerido_predio = mapa_km_predio.get(predio_sel, 0.0)
+            if km_sugerido_predio > 0:
+                str_lit.caption(f"📍 Predio frecuente seleccionado (distancia habitual ida y vuelta: **{km_sugerido_predio:.1f} km**)")
 
-        if f"fecha_elegida_{counter}" not in str_lit.session_state: str_lit.session_state[f"fecha_elegida_{counter}"] = False
-        with str_lit.form(f"form_fecha_{counter}"):
-            tipo_cant_dias = str_lit.radio("Modalidad de días:", ["1 Día único", "2 Días específicos"], horizontal=True, key=f"tipo_dias_{counter}")
-            if tipo_cant_dias == "1 Día único":
-                fec_inicio = str_lit.date_input("Fecha del Evento", value=datetime.date.today(), key=f"fec_ini_{counter}")
-                fec_fin = fec_inicio
-            else:
-                col_f1, col_f2 = str_lit.columns(2)
-                with col_f1: fec_inicio = str_lit.date_input("Fecha Día 1", value=datetime.date.today(), key=f"fec_ini_{counter}")
-                with col_f2: fec_fin = str_lit.date_input("Fecha Día 2", value=datetime.date.today(), key=f"fec_fin_{counter}")
-            btn_confirmar_fecha = str_lit.form_submit_button("Confirmar Fechas y Continuar")
-        if btn_confirmar_fecha: str_lit.session_state[f"fecha_elegida_{counter}"] = True
+    str_lit.markdown("---")
+    org, cuil_org = render_autocompletado_persona("org", "👤 Datos del Organizador del Evento *", df_org, counter)
+    str_lit.markdown("---")
+    pag, cuil_pag = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago *", df_pag, counter)
+    str_lit.markdown("---")
 
-        if str_lit.session_state.get(f"fecha_elegida_{counter}", False):
-            cant_dias = 1 if (tipo_cant_dias == "1 Día único" or fec_inicio == fec_fin) else 2
-            
-            if cant_dias == 2:
-                col_te1, col_te2 = str_lit.columns(2)
-                with col_te1: tipo_evento_d1 = str_lit.text_input("Tipo de evento (Día 1)", key=f"tipo_d1_{counter}")
-                with col_te2: tipo_evento_d2 = str_lit.text_input("Tipo de evento (Día 2)", key=f"tipo_d2_{counter}")
-                tipo_evento = tipo_evento_d1 if tipo_evento_d1.strip() and tipo_evento_d2.strip() else ""
-            else:
-                tipo_evento = str_lit.text_input("Tipo de evento", key=f"tipo_{counter}")
-                tipo_evento_d1 = tipo_evento_d2 = tipo_evento
+    resumen_dias_calc = _render_dias_y_recursos_evento(
+        counter=counter,
+        cant_dias=cant_dias,
+        km_sugerido=km_sugerido_predio,
+        tarifas=tarifas_act,
+        key_prefix="carga",
+    )
 
-            if tipo_evento.strip():
-                df_orgs = cargar_organizadores_df()
-                dni_organizador = str_lit.text_input("DNI Organizador", key=f"dni_org_{counter}")
-                
-                if dni_organizador.strip() and not df_orgs.empty:
-                    match = df_orgs[df_orgs["dni"].astype(str).str.strip() == dni_organizador.strip()]
-                    if not match.empty:
-                        if str_lit.session_state.get(f"org_nombre_auto_{counter}", "") != str(match.iloc[0].get("nombre", "")):
-                            str_lit.session_state[f"org_nombre_auto_{counter}"] = str(match.iloc[0].get("nombre", ""))
-                            str_lit.session_state[f"org_cuil_auto_{counter}"] = str(match.iloc[0].get("cuil", ""))
-                            str_lit.session_state[f"org_reconocido_{counter}"] = True
-                            str_lit.rerun()
+    str_lit.markdown("### 📎 Documentación Obligatoria")
+    f_hab = str_lit.file_uploader("Habilitación Municipal (PDF/JPG/PNG) *", type=["pdf", "jpg", "jpeg", "png"], key=f"hab_{counter}")
+    f_comp = str_lit.file_uploader("Comprobante de Pago (PDF/JPG/PNG) *", type=["pdf", "jpg", "jpeg", "png"], key=f"comp_{counter}")
+    f_cont = str_lit.file_uploader("Contrato (Opcional)", type=["pdf", "jpg", "jpeg", "png"], key=f"cont_{counter}")
+    obs = str_lit.text_area("Observaciones (Opcional)", key=f"obs_{counter}")
 
-                if str_lit.session_state.get(f"org_reconocido_{counter}", False):
-                    str_lit.info(f"Organizador reconocido: {str_lit.session_state.get(f'org_nombre_auto_{counter}', '')} | CUIL: {str_lit.session_state.get(f'org_cuil_auto_{counter}', '')}")
+    if tipo_ev or predio or org:
+        str_lit.markdown("#### 🔍 Vista Previa de Carga")
+        resumen_html = _construir_resumen_preview_evento(
+            regional=regional_fija,
+            dependencia=dependencia_fija,
+            tipo_evento=tipo_ev or "Pendiente",
+            predio=predio or "Pendiente",
+            organizador=org or "Pendiente",
+            cuil_org=cuil_org or "Pendiente",
+            pagador=pag or "Pendiente",
+            cuil_pag=cuil_pag or "Pendiente",
+            observaciones=obs,
+            resumen_calc=resumen_dias_calc,
+        )
+        str_lit.markdown(f"<div class='preview-box'>{resumen_html}</div>", unsafe_allow_html=True)
 
-                nombre_default = str_lit.session_state.get(f"org_nombre_auto_{counter}", "")
-                cuil_default_org = str_lit.session_state.get(f"org_cuil_auto_{counter}", "")
-                nombre_organizador = str_lit.text_input("Nombre Organizador", value=nombre_default, key=f"nom_org_{counter}")
-                
-                if nombre_organizador.strip() and dni_organizador.strip():
-                    es_mismo_pagador = str_lit.checkbox("El organizador es la misma persona que paga", value=True, key=f"mismo_pag_{counter}")
-                    if es_mismo_pagador:
-                        pagado_por = f"{nombre_organizador} (DNI: {dni_organizador})"
-                        cuil_pagado_por = str_lit.text_input("CUIL / CUIT del Organizador", value=cuil_default_org, key=f"cuil_org_{counter}")
-                        dni_pagador, nombre_pagador = dni_organizador, nombre_organizador
-                    else:
-                        df_pags = cargar_pagadores_df()
-                        dni_pagador = str_lit.text_input("DNI del Pagador", key=f"dni_pag_{counter}")
-                        
-                        if dni_pagador.strip() and not df_pags.empty:
-                            match_pag = df_pags[df_pags["dni"].astype(str).str.strip() == dni_pagador.strip()]
-                            if not match_pag.empty:
-                                if str_lit.session_state.get(f"pag_nombre_auto_{counter}", "") != str(match_pag.iloc[0].get("nombre", "")):
-                                    str_lit.session_state[f"pag_nombre_auto_{counter}"] = str(match_pag.iloc[0].get("nombre", ""))
-                                    str_lit.session_state[f"pag_cuil_auto_{counter}"] = str(match_pag.iloc[0].get("cuil", ""))
-                                    str_lit.session_state[f"pag_reconocido_{counter}"] = True
-                                    str_lit.rerun()
-                        
-                        if str_lit.session_state.get(f"pag_reconocido_{counter}", False):
-                            str_lit.info(f"Pagador reconocido: {str_lit.session_state.get(f'pag_nombre_auto_{counter}', '')} | CUIL: {str_lit.session_state.get(f'pag_cuil_auto_{counter}', '')}")
-                        
-                        nombre_pag_default = str_lit.session_state.get(f"pag_nombre_auto_{counter}", "")
-                        cuil_pag_default = str_lit.session_state.get(f"pag_cuil_auto_{counter}", "")
-                        col_pag1, col_pag2 = str_lit.columns(2)
-                        with col_pag1: nombre_pagador = str_lit.text_input("Nombre del Pagador", value=nombre_pag_default, key=f"nom_pag_{counter}")
-                        with col_pag2: cuil_pagado_por = str_lit.text_input("CUIL / CUIT a Facturar", value=cuil_pag_default, key=f"cuil_pag_{counter}")
-                        pagado_por = f"{nombre_pagador} (DNI: {dni_pagador})"
+    confirmar_carga = str_lit.checkbox("✅ Verifiqué todos los datos y montos en la vista previa", key=f"conf_{counter}")
+
+    if str_lit.button("📤 Enviar Solicitud a Central", use_container_width=True, key=f"btn_enviar_{counter}"):
+        if not confirmar_carga:
+            str_lit.warning("⚠️ Marcá la casilla de verificación antes de enviar.")
+            return
+        if not all([tipo_ev.strip(), predio.strip(), org.strip(), pag.strip()]) or not f_hab or not f_comp:
+            str_lit.error("Completá todos los campos obligatorios (*) y adjuntá Habilitación y Comprobante.")
+            return
+        if not (validar_cuil(cuil_org) and validar_cuil(cuil_pag)):
+            str_lit.error("Los CUIL deben tener exactamente 11 números sin guiones.")
+            return
+
+        dias_lista = resumen_dias_calc["dias"]
+        if any((d["total_jefes"] + d["total_subs"]) <= 0 for d in dias_lista):
+            str_lit.error("Cada día del evento debe tener al menos 1 efectivo asignado (Jefe o Subalterno).")
+            return
+
+        for d in dias_lista:
+            if d["cant_moviles"] > 0 and d["km_recorridos"] <= 0:
+                str_lit.error(f"Indicá la distancia total en kilómetros (ida y vuelta) para los móviles del Día {d['num_dia']}.")
+                return
+            if d["km_recorridos"] > 0 and d["cant_moviles"] <= 0:
+                str_lit.error(f"Indicá la cantidad de móviles asignados para los kilómetros del Día {d['num_dia']}.")
+                return
+
+        with str_lit.spinner("Verificando duplicados y subiendo expediente a Google Drive..."):
+            df_exist = cargar_servicios_df()
+            for d in dias_lista:
+                id_dup = existe_servicio_duplicado(df_exist, dependencia_fija, d["fecha_str"], d["horario_str"], predio.strip())
+                if id_dup:
+                    str_lit.error(
+                        f"⚠️ Posible carga duplicada para el {d['fecha_str']}: ya existe el servicio activo **{id_dup}** "
+                        f"para {dependencia_fija} en '{predio.strip()}' ({d['horario_str']})."
+                    )
+                    return
+
+            id_base = generar_id_corto(regional_fija, dependencia_fija, dias_lista[0]["fecha_str"], df_exist)
+            nombre_limpio_ev = limpiar_texto_archivo(tipo_ev.strip())
+
+            ext_hab, tipo_hab_env = _extension_y_tipo_envio(f_hab)
+            ext_comp, tipo_comp_env = _extension_y_tipo_envio(f_comp)
+            b64_hab = preparar_archivo_base64(f_hab)
+            b64_comp = preparar_archivo_base64(f_comp)
+            b64_cont = preparar_archivo_base64(f_cont) if f_cont else ""
+            ext_cont, tipo_cont_env = _extension_y_tipo_envio(f_cont) if f_cont else ("", "")
+
+            errores_envio = []
+            ids_creados = []
+            for d in dias_lista:
+                id_dia = id_base if len(dias_lista) == 1 else f"{id_base}_D{d['num_dia']}"
+                tipo_ev_dia = tipo_ev.strip()
+                if len(dias_lista) > 1:
+                    etq_etapa = f" - {d['subtipo']}" if d["subtipo"] else f" (Día {d['num_dia']})"
+                    tipo_ev_dia = f"{tipo_ev.strip()}{etq_etapa}"
+
+                fecha_archivo = d["fecha_str"].replace("/", "-")
+                payload = {
+                    "action": "crear_servicio",
+                    "id_servicio": id_dia,
+                    "id_grupo_evento": id_base,
+                    "dia_numero": d["num_dia"],
+                    "total_dias": len(dias_lista),
+                    "regional": regional_fija,
+                    "dependencia": dependencia_fija,
+                    "fecha_evento": d["fecha_str"],
+                    "tipo_evento": tipo_ev_dia,
+                    "organizador": org.strip(),
+                    "cuil_organizador": cuil_org.strip(),
+                    "predio": predio.strip(),
+                    "horario": d["horario_str"],
+                    "horas": d["horas"],
+                    "modulos": d["modulos"],
+                    "cant_jefes": d["total_jefes"],
+                    "cant_subalternos": d["total_subs"],
+                    "cant_moviles": d["cant_moviles"],
+                    "km_movil": d["km_recorridos"],
+                    "precio_litro_combustible": d["precio_litro"],
+                    "litros_combustible": round(d["litros_totales"], 2),
+                    "monto_adicionales": d["monto_adicionales"],
+                    "monto_combustible": round(d["monto_combustible"], 2),
+                    "monto_total": round(d["subtotal_dia"], 2),
+                    "pagador": pag.strip(),
+                    "cuil_pagador": cuil_pag.strip(),
+                    "observaciones": obs.strip(),
+                    "estado_central": "🟡 Pendiente",
+                    "estado_asistencia": "",
+                    "archivo_hab_b64": b64_hab,
+                    "archivo_hab_nombre": f"{fecha_archivo} - Habilitacion - {nombre_limpio_ev}.{ext_hab}",
+                    "archivo_hab_tipo": tipo_hab_env,
+                    "archivo_comp_b64": b64_comp,
+                    "archivo_comp_nombre": f"{fecha_archivo} - Comprobante - {nombre_limpio_ev}.{ext_comp}",
+                    "archivo_comp_tipo": tipo_comp_env,
+                    "archivo_cont_b64": b64_cont,
+                    "archivo_cont_nombre": f"{fecha_archivo} - Contrato - {nombre_limpio_ev}.{ext_cont}" if f_cont else "",
+                    "archivo_cont_tipo": tipo_cont_env,
+                }
+                res = _post_apps_script(payload)
+                if res.get("status") == "success":
+                    ids_creados.append(id_dia)
                 else:
-                    pagado_por = ""; cuil_pagado_por = ""
+                    errores_envio.append(f"{id_dia}: {res.get('message')}")
 
-                if pagado_por.strip() and cuil_pagado_por.strip():
-                    df_predios = cargar_predios_df()
-                    km_sugerido_predio = 0.0
-                    predios_dep = pd.DataFrame()
-                    if not df_predios.empty and "predio" in df_predios.columns:
-                        predios_dep = df_predios[
-                            df_predios.get("dependencia", pd.Series("", index=df_predios.index))
-                            .astype(str).str.strip().str.lower() == str(dep_a_cargar).strip().lower()
-                        ]
+            if not errores_envio:
+                km_max_predio = max((d["km_recorridos"] for d in dias_lista if d["cant_moviles"] > 0), default=0.0)
+                if km_max_predio > 0:
+                    guardar_predio_frecuente(regional_fija, dependencia_fija, predio.strip(), km_max_predio)
 
-                    if not predios_dep.empty:
-                        lista_p = ["✍️ Ingresar otro predio / ubicación..."] + [
-                            f"{r.get('predio', '')} ({_parsear_monto(r.get('km_ida_vuelta', 0), 0):.1f} km ida y vuelta)"
-                            for _, r in predios_dep.iterrows()
-                        ]
-                        sel_predio = str_lit.selectbox("Predio frecuente (autocompleta km ida y vuelta)", options=lista_p, key=f"sel_pred_{counter}")
-                        if sel_predio != "✍️ Ingresar otro predio / ubicación...":
-                            idx_p = lista_p.index(sel_predio) - 1
-                            fila_p = predios_dep.iloc[idx_p]
-                            ubicacion_predio = str(fila_p.get("predio", "")).strip()
-                            km_sugerido_predio = _parsear_monto(fila_p.get("km_ida_vuelta", 0), 0.0)
-                        else:
-                            ubicacion_predio = str_lit.text_input("Ubicación / Predio", key=f"ubi_{counter}")
-                    else:
-                        ubicacion_predio = str_lit.text_input("Ubicación / Predio", key=f"ubi_{counter}")
-
-                    if ubicacion_predio.strip():
-                        if cant_dias == 2:
-                            str_lit.markdown("---")
-                            str_lit.markdown(f"### 📅 Jornada 1 — {fec_inicio.strftime('%d/%m/%Y')} ({tipo_evento_d1})")
-                            col_h1_d1, col_h2_d1 = str_lit.columns(2)
-                            with col_h1_d1: hora_ini_d1 = str_lit.time_input("Hora Inicio (Día 1)", value=datetime.time(15, 0), key=f"h_ini_d1_{counter}")
-                            with col_h2_d1: hora_fin_d1 = str_lit.time_input("Hora Fin (Día 1)", value=datetime.time(19, 0), key=f"h_fin_d1_{counter}")
-                            _, max_mod_d1 = calcular_monto_y_modulos(hora_ini_d1, hora_fin_d1)
-                            jefes_d1, subs_d1 = _render_modulos(max_mod_d1, counter, dia_num=1)
-                            res_comb_d1 = _render_asignacion_recursos(f"{counter}_d1", km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
-
-                            str_lit.markdown("---")
-                            str_lit.markdown(f"### 📅 Jornada 2 — {fec_fin.strftime('%d/%m/%Y')} ({tipo_evento_d2})")
-                            col_h1_d2, col_h2_d2 = str_lit.columns(2)
-                            with col_h1_d2: hora_ini_d2 = str_lit.time_input("Hora Inicio (Día 2)", value=datetime.time(15, 0), key=f"h_ini_d2_{counter}")
-                            with col_h2_d2: hora_fin_d2 = str_lit.time_input("Hora Fin (Día 2)", value=datetime.time(19, 0), key=f"h_fin_d2_{counter}")
-                            _, max_mod_d2 = calcular_monto_y_modulos(hora_ini_d2, hora_fin_d2)
-                            jefes_d2, subs_d2 = _render_modulos(max_mod_d2, counter, dia_num=2)
-                            res_comb_d2 = _render_asignacion_recursos(f"{counter}_d2", km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
-
-                            monto_adic_d1 = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
-                            monto_adic_d2 = calcular_monto_total(jefes_d2, subs_d2, tarifas["precio_jefe"], tarifas["precio_sub"])
-                            monto_comb_d1 = res_comb_d1["monto_combustible"]
-                            monto_comb_d2 = res_comb_d2["monto_combustible"]
-                            sub_tot_d1 = monto_adic_d1 + monto_comb_d1
-                            sub_tot_d2 = monto_adic_d2 + monto_comb_d2
-
-                            total_jefes = sum(jefes_d1) + sum(jefes_d2)
-                            total_subalternos = sum(subs_d1) + sum(subs_d2)
-                            monto_adicionales = monto_adic_d1 + monto_adic_d2
-                            monto_combustible = monto_comb_d1 + monto_comb_d2
-                            monto_total = sub_tot_d1 + sub_tot_d2
-                            total_moviles = res_comb_d1["cant_moviles"] + res_comb_d2["cant_moviles"]
-                            total_km = res_comb_d1["km_recorridos"] + res_comb_d2["km_recorridos"]
-                            total_litros = res_comb_d1["litros_totales"] + res_comb_d2["litros_totales"]
-
-                            horario_d1_str = f"{hora_ini_d1.strftime('%H:%M')} a {hora_fin_d1.strftime('%H:%M')}"
-                            horario_d2_str = f"{hora_ini_d2.strftime('%H:%M')} a {hora_fin_d2.strftime('%H:%M')}"
-
-                            html_monto = f"""
-                                <div class="monto-box">
-                                    <div style="font-size: 0.72rem; color: #64748b; font-weight: 600; margin-bottom: 6px;">RESUMEN ECONÓMICO UNIFICADO (PAGO ÚNICO)</div>
-                                    <div style="display: flex; justify-content: space-around; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">
-                                        <div>
-                                            <div style="font-size: 0.72rem; color: #64748b;">Día 1 ({fec_inicio.strftime('%d/%m')})</div>
-                                            <div style="font-size: 0.95rem; font-weight: 700; color: #1e7e34;">${sub_tot_d1:,.2f}</div>
-                                            <div style="font-size: 0.68rem; color: #64748b;">{sum(jefes_d1)}J + {sum(subs_d1)}S | {res_comb_d1['cant_moviles']} mov.</div>
-                                        </div>
-                                        <div>
-                                            <div style="font-size: 0.72rem; color: #64748b;">Día 2 ({fec_fin.strftime('%d/%m')})</div>
-                                            <div style="font-size: 0.95rem; font-weight: 700; color: #1e7e34;">${sub_tot_d2:,.2f}</div>
-                                            <div style="font-size: 0.68rem; color: #64748b;">{sum(jefes_d2)}J + {sum(subs_d2)}S | {res_comb_d2['cant_moviles']} mov.</div>
-                                        </div>
-                                    </div>
-                                    <div style="font-size: 0.85rem; color: #1e293b; font-weight: 600;">Subtotal Adicionales (2 días): ${monto_adicionales:,.2f}</div>
-                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 600;">⛽ Combustible Total ({total_litros:.2f} L): ${monto_combustible:,.2f}</div>
-                                    <div style="font-size: 1.25rem; font-weight: 700; color: #14532d; margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">Total Efectivos: {total_jefes} Jefes y {total_subalternos} Subalternos | Móviles: {total_moviles}</div>
-                                </div>
-                            """
-                            detalle_preview = (
-                                f"- <b>Día 1 ({fec_inicio.strftime('%d/%m/%Y')} · {horario_d1_str}):</b> {sum(jefes_d1)} Jefe(s), {sum(subs_d1)} Subalt., {res_comb_d1['cant_moviles']} Móvil(es) — <b>${sub_tot_d1:,.2f}</b><br>"
-                                f"- <b>Día 2 ({fec_fin.strftime('%d/%m/%Y')} · {horario_d2_str}):</b> {sum(jefes_d2)} Jefe(s), {sum(subs_d2)} Subalt., {res_comb_d2['cant_moviles']} Móvil(es) — <b>${sub_tot_d2:,.2f}</b><br>"
-                            )
-                        else:
-                            col_h1, col_h2 = str_lit.columns(2)
-                            with col_h1: hora_inicio = str_lit.time_input("Hora Inicio", value=datetime.time(15, 0), key=f"h_ini_{counter}")
-                            with col_h2: hora_fin = str_lit.time_input("Hora Fin", value=datetime.time(19, 0), key=f"h_fin_{counter}")
-                            _, max_mod_d1 = calcular_monto_y_modulos(hora_inicio, hora_fin)
-                            jefes_d1, subs_d1 = _render_modulos(max_mod_d1, counter, dia_num=1)
-                            res_comb_d1 = _render_asignacion_recursos(counter, km_sugerido=km_sugerido_predio, precio_combustible_default=tarifas["precio_combustible"])
-
-                            monto_adic_d1 = calcular_monto_total(jefes_d1, subs_d1, tarifas["precio_jefe"], tarifas["precio_sub"])
-                            monto_comb_d1 = res_comb_d1["monto_combustible"]
-                            total_jefes = sum(jefes_d1); total_subalternos = sum(subs_d1)
-                            monto_adicionales = monto_adic_d1
-                            monto_combustible = monto_comb_d1
-                            monto_total = monto_adicionales + monto_combustible
-                            total_moviles = res_comb_d1["cant_moviles"]
-                            total_km = res_comb_d1["km_recorridos"]
-                            total_litros = res_comb_d1["litros_totales"]
-                            horario_d1_str = f"{hora_inicio.strftime('%H:%M')} a {hora_fin.strftime('%H:%M')}"
-
-                            html_monto = f"""
-                                <div class="monto-box">
-                                    <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">TOTAL ESTIMADO</div>
-                                    <div style="font-size: 0.85rem; color: #1e293b; font-weight: 600; margin-top: 4px;">Subtotal Adicionales: ${monto_adicionales:,.2f}</div>
-                                    <div style="font-size: 0.85rem; color: #002060; font-weight: 600;">⛽ Combustible Móvil ({total_litros:.2f} L): ${monto_combustible:,.2f}</div>
-                                    <div class="monto-total" style="margin-top: 4px;">TOTAL UNIFICADO: ${monto_total:,.2f}</div>
-                                    <div style="font-size: 0.72rem; color: #64748b; margin-top: 3px;">Jefes: {total_jefes} | Subalternos: {total_subalternos} | Móviles: {total_moviles}</div>
-                                </div>
-                            """
-                            detalle_preview = (
-                                f"- <b>Fecha y Horario:</b> {fec_inicio.strftime('%d/%m/%Y')} ({horario_d1_str})<br>"
-                                f"- <b>Recursos Humanos:</b> {total_jefes} Jefe(s) y {total_subalternos} Subalterno(s) — <b>${monto_adicionales:,.2f}</b><br>"
-                                f"- <b>Recursos Logísticos:</b> {total_moviles} Móvil(es) · {total_km:.1f} km · {total_litros:.2f} L — <b>${monto_combustible:,.2f}</b><br>"
-                            )
-
-                        str_lit.markdown(html_monto, unsafe_allow_html=True)
-
-                        str_lit.markdown(
-                            f"""
-                            <div class="preview-box">
-                                <div style="font-weight: 700; color: #92400e; margin-bottom: 4px;">📋 Resumen previo al envío</div>
-- <b>Evento:</b> {tipo_evento} | <b>Predio:</b> {ubicacion_predio}<br>
-{detalle_preview}
-- <b>Total a Facturar (Comprobante Único):</b> <b>${monto_total:,.2f}</b> ({pagado_por})
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-
-                        with str_lit.form(f"form_envio_{counter}"):
-                            file_comp = str_lit.file_uploader("Comprobante de Pago Único (Obligatorio)", type=["png", "jpg", "jpeg", "pdf"], key=f"comp_{counter}")
-                            file_hab = str_lit.file_uploader("Habilitación Municipal (Opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"hab_{counter}")
-                            file_cont = str_lit.file_uploader("Contrato (Opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"cont_{counter}")
-                            submitted = str_lit.form_submit_button("🚀 Enviar Solicitud Definitiva")
-
-                        if submitted:
-                            df_actual = cargar_servicios_df()
-                            dup_id = existe_servicio_duplicado(
-                                df_actual,
-                                dep_a_cargar,
-                                fec_inicio.strftime('%d/%m/%Y'),
-                                horario_d1_str,
-                                ubicacion_predio,
-                            )
-
-                            err_comb_d1 = res_comb_d1["cant_moviles"] > 0 and (res_comb_d1["km_recorridos"] <= 0 or res_comb_d1["precio_litro"] <= 0)
-                            err_comb_d2 = cant_dias == 2 and res_comb_d2["cant_moviles"] > 0 and (res_comb_d2["km_recorridos"] <= 0 or res_comb_d2["precio_litro"] <= 0)
-
-                            if not str(dep_a_cargar).strip(): str_lit.error("Debe indicar la Dependencia.")
-                            elif dup_id:
-                                str_lit.error(f"Ya existe un servicio activo ({dup_id}) cargado para {dep_a_cargar} el {fec_inicio.strftime('%d/%m/%Y')} en {ubicacion_predio} ({horario_d1_str}). Revisá el Historial antes de volver a enviarlo.")
-                            elif (sum(jefes_d1) + sum(subs_d1)) == 0:
-                                str_lit.error("Asigne al menos un efectivo para el Día 1.")
-                            elif cant_dias == 2 and (sum(jefes_d2) + sum(subs_d2)) == 0:
-                                str_lit.error("Asigne al menos un efectivo para el Día 2.")
-                            elif err_comb_d1 or err_comb_d2:
-                                str_lit.error("Complete la distancia total (ida y vuelta) en km y el valor por litro de Infinia Diesel para los móviles asignados.")
-                            elif not file_comp: str_lit.error("Debe subir el Comprobante de Pago.")
-                            elif not validar_cuil(cuil_pagado_por): str_lit.error("El CUIL / CUIT es inválido.")
-                            else:
-                                try:
-                                    if df_orgs.empty or df_orgs[df_orgs["dni"].astype(str).str.strip() == dni_organizador.strip()].empty:
-                                        abrir_hoja("Organizadores", ["dni", "nombre", "cuil"]).append_row([dni_organizador.strip(), nombre_organizador.strip(), cuil_default_org])
-                                    if not es_mismo_pagador:
-                                        if df_pags.empty or df_pags[df_pags["dni"].astype(str).str.strip() == dni_pagador.strip()].empty:
-                                            abrir_hoja("Pagadores", ["dni", "nombre", "cuil"]).append_row([dni_pagador.strip(), nombre_pagador.strip(), cuil_pagado_por.strip()])
-                                    if res_comb_d1["km_recorridos"] > 0:
-                                        guardar_predio_frecuente(regional_usuario, dep_a_cargar, ubicacion_predio, res_comb_d1["km_recorridos"])
-                                    str_lit.cache_data.clear()
-                                except Exception as e: logger.error(f"Error memoria: {e}")
-
-                                base_id = generar_id_corto(regional_usuario, dep_a_cargar, fec_inicio.strftime('%d/%m/%Y'), df_actual)
-                                ext_c, type_c = _extension_y_tipo_envio(file_comp)
-                                b64_c = preparar_archivo_base64(file_comp)
-                                ext_h, type_h = _extension_y_tipo_envio(file_hab) if file_hab else ("", "")
-                                b64_h = preparar_archivo_base64(file_hab) if file_hab else ""
-                                ext_ct, type_ct = _extension_y_tipo_envio(file_cont) if file_cont else ("", "")
-                                b64_ct = preparar_archivo_base64(file_cont) if file_cont else ""
-
-                                def enviar_payload(id_para_enviar, fecha_para_enviar, tipo_para_enviar, horario_dia, max_mod_dia, jefes_dia, subs_dia, res_comb_dia, monto_adic_dia):
-                                    t_jefes_dia = sum(jefes_dia)
-                                    t_subs_dia = sum(subs_dia)
-                                    m_comb_dia = res_comb_dia["monto_combustible"]
-                                    m_tot_dia = monto_adic_dia + m_comb_dia
-                                    payload = {
-                                        "action": "crear_servicio",
-                                        "id_servicio": id_para_enviar,
-                                        "regional": str(regional_usuario),
-                                        "dependencia": str(dep_a_cargar).strip(),
-                                        "fecha_evento": fecha_para_enviar,
-                                        "tipo_evento": tipo_para_enviar,
-                                        "organizador": f"{nombre_organizador} (DNI: {dni_organizador})",
-                                        "ubicacion": str(ubicacion_predio),
-                                        "horario": horario_dia,
-                                        "cant_jefes": int(t_jefes_dia),
-                                        "cant_subalternos": int(t_subs_dia),
-                                        "modulos": int(max_mod_dia),
-                                        "cant_moviles": int(res_comb_dia["cant_moviles"]),
-                                        "km_movil": float(res_comb_dia["km_recorridos"]),
-                                        "precio_litro_combustible": float(res_comb_dia["precio_litro"]),
-                                        "litros_combustible": float(round(res_comb_dia["litros_totales"], 2)),
-                                        "monto_adicionales": float(monto_adic_dia),
-                                        "monto_combustible": float(round(m_comb_dia, 2)),
-                                        "monto_total": float(round(m_tot_dia, 2)),
-                                        "jefes_simples": int(jefes_dia[0]),
-                                        "subalternos_simples": int(subs_dia[0]),
-                                        "jefes_dobles": int(jefes_dia[1]),
-                                        "subalternos_dobles": int(subs_dia[1]),
-                                        "jefes_triples": int(jefes_dia[2]),
-                                        "subalternos_triples": int(subs_dia[2]),
-                                        "pagado_por": str(pagado_por),
-                                        "cuil_pagado_por": str(cuil_pagado_por),
-                                        "estado_central": "🟡 Pendiente",
-                                        "file_comp_base64": b64_c,
-                                        "name_comp": f"{id_para_enviar}_comprobante.{ext_c}",
-                                        "type_comp": type_c,
-                                        "file_hab_base64": b64_h,
-                                        "name_hab": f"{id_para_enviar}_habilitacion.{ext_h}" if file_hab else "",
-                                        "type_hab": type_h,
-                                        "file_cont_base64": b64_ct,
-                                        "name_cont": f"{id_para_enviar}_contrato.{ext_ct}" if file_cont else "",
-                                        "type_cont": type_ct,
-                                    }
-                                    return _post_apps_script(payload)
-
-                                with str_lit.spinner("Procesando adjuntos y enviando solicitud..."):
-                                    ids_creados = []
-                                    if cant_dias == 2:
-                                        id_d1 = f"{base_id}_D1"; id_d2 = f"{base_id}_D2"
-                                        res1 = enviar_payload(id_d1, fec_inicio.strftime('%d/%m/%Y'), tipo_evento_d1, horario_d1_str, max_mod_d1, jefes_d1, subs_d1, res_comb_d1, monto_adic_d1)
-                                        res2 = enviar_payload(id_d2, fec_fin.strftime('%d/%m/%Y'), tipo_evento_d2, horario_d2_str, max_mod_d2, jefes_d2, subs_d2, res_comb_d2, monto_adic_d2)
-                                        if res1.get("status") == "success" and res2.get("status") == "success":
-                                            str_lit.success(f"🎉 ¡Solicitudes enviadas! (IDs: {id_d1} y {id_d2} — Total Unificado: ${monto_total:,.2f})")
-                                            ids_creados = [id_d1, id_d2]
-                                        else:
-                                            str_lit.error("Hubo un error al guardar uno de los días.")
-                                    else:
-                                        res = enviar_payload(base_id, fec_inicio.strftime('%d/%m/%Y'), tipo_evento, horario_d1_str, max_mod_d1, jefes_d1, subs_d1, res_comb_d1, monto_adic_d1)
-                                        if res.get("status") == "success":
-                                            str_lit.success(f"🎉 ¡Solicitud enviada! (ID: {base_id})")
-                                            ids_creados = [base_id]
-                                        else:
-                                            str_lit.error(f"Error: {res.get('message')}")
-
-                                    if ids_creados:
-                                        registrar_auditoria(nombre_efectivo, "Carga de Servicio", f"IDs: {', '.join(ids_creados)}")
-                                        if str_lit.button("➕ Cargar otro servicio"):
-                                            str_lit.session_state[f"fecha_elegida_{counter}"] = False
-                                            str_lit.session_state.form_counter += 1
-                                            str_lit.cache_data.clear()
-                                            str_lit.rerun()
-
-    if seccion_col == "📲 Enlaces":
-        str_lit.subheader("Enviar Enlace de Asistencia al Jefe a Cargo del Evento")
-        if not df_propio.empty:
-            col_c1, col_c2 = str_lit.columns(2)
-            with col_c1:
-                filtro_env_col = str_lit.radio("Estado enlace:", ["Todas", "🟡 Pendientes", "🟢 Enviadas"], horizontal=True, key="filtro_env_col")
-            with col_c2:
-                rango_env_col = str_lit.date_input("Filtrar por fecha (o rango):", value=[], key="rango_env_col")
-
-            df_env_col = df_propio.copy()
-            col_enlace_real = next((c for c in df_env_col.columns if "Enlace Asistencia" in str(c)), "Enlace Asistencia")
-            if filtro_env_col == "🟡 Pendientes" and col_enlace_real in df_env_col.columns:
-                df_env_col = df_env_col[df_env_col[col_enlace_real].astype(str).str.strip() == ""]
-            elif filtro_env_col == "🟢 Enviadas" and col_enlace_real in df_env_col.columns:
-                df_env_col = df_env_col[df_env_col[col_enlace_real].astype(str).str.strip() != ""]
-
-            df_env_col = filtrar_por_rango_fecha(df_env_col, COL_FECHA, rango_env_col)
-            str_lit.dataframe(df_env_col[[COL_ID_SERV, COL_DEP, COL_TIPO_EV, COL_FECHA, col_enlace_real]], use_container_width=True)
-
-            opciones_env = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} ({r.get(COL_FECHA, '')})" for _, r in df_env_col.iterrows()]
-            if opciones_env:
-                elegido_env = str_lit.selectbox("Seleccionar servicio para enviar enlace", options=opciones_env, key="sel_env_col")
-                if elegido_env:
-                    id_sel_env = elegido_env.split(" | ")[0]
-                    row_data_env = df_propio[df_propio[COL_ID_SERV].astype(str) == id_sel_env].iloc[0]
-                    link_formulario_limpio = f"{URL_APPS_SCRIPT}?id_servicio={id_sel_env}"
-                    str_lit.markdown("---")
-                    mensaje_wa = f"Hola, te envío el enlace para cargar la planilla de asistencia del servicio *{id_sel_env}* ({row_data_env.get(COL_TIPO_EV, '')}):\n\n{link_formulario_limpio}"
-                    url_wa_directo = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
-                    str_lit.markdown(f'<a href="{url_wa_directo}" target="_blank" style="text-decoration:none;"><button style="background-color: #25D366; color: white; border: none; padding: 12px 20px; font-size: 0.95rem; font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 10px;">📲 Enviar Formulario por WhatsApp al Jefe del Evento</button></a>', unsafe_allow_html=True)
-                    with str_lit.expander("Ver enlace en texto"): str_lit.code(link_formulario_limpio, language="text")
-                    if str_lit.button("✅ Marcar Enlace como Enviado", key="btn_marcar_env_col"):
-                        try:
-                            hoja_serv = abrir_hoja(HOJA_SERVICIOS)
-                            cell = hoja_serv.find(str(id_sel_env))
-                            if cell:
-                                cabecera = hoja_serv.row_values(1)
-                                col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Enlace Asistencia" in str(val)), -1)
-                                if col_index != -1:
-                                    hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado")
-                                    str_lit.success("¡Enlace marcado como enviado!")
-                                    registrar_auditoria(nombre_efectivo, "Envío de Enlace (Colaborador)", f"ID: {id_sel_env}")
-                                    str_lit.cache_data.clear(); str_lit.rerun()
-                                else: str_lit.error("No se encontró la columna 'Enlace Asistencia'.")
-                        except Exception as e: str_lit.error(f"Error: {e}")
-        else:
-            str_lit.info("No hay servicios registrados para esta dependencia.")
-
-    elif seccion_col == "⏳ Escaneos":
-        str_lit.subheader("Servicios Pendientes de Planilla de Asistencia")
-        if not df_propio.empty:
-            col_a1 = next((c for c in df_propio.columns if "asistencia día 1" in str(c).lower() or "asistencia 1" in str(c).lower()), None)
-            col_a2 = next((c for c in df_propio.columns if "asistencia día 2" in str(c).lower() or "asistencia 2" in str(c).lower()), None)
-            col_gen = next((c for c in df_propio.columns if "enlace asistencia" in str(c).lower()), None)
-            col_est_asist = next((c for c in df_propio.columns if "estado asistencia" in str(c).lower()), None)
-
-            ids_con_asist_digital = set()
-            if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-                ids_con_asist_digital = set(df_asist[COL_ID_SERV].astype(str).str.strip().tolist())
-
-            def esta_pendiente(r):
-                id_r = str(r.get(COL_ID_SERV, "")).strip()
-                if id_r in ids_con_asist_digital:
-                    return False
-                if col_est_asist and "cargada" in str(r.get(col_est_asist, "")).lower():
-                    return False
-                if not col_a1 and not col_gen:
-                    return False
-                fec = str(r.get(COL_FECHA, ""))
-                a1_val = str(r.get(col_a1, r.get(col_gen, ""))).strip()
-                a2_val = str(r.get(col_a2, "")).strip()
-                return (a1_val == "" or a2_val == "") if " y " in fec else (a1_val == "")
-
-            df_pend = df_propio[df_propio.apply(esta_pendiente, axis=1)]
-            if df_pend.empty: str_lit.success("🎉 ¡Sin planillas pendientes!")
+                str_lit.success(
+                    f"✅ Solicitud registrada con éxito (ID: **{id_base}** | {len(dias_lista)} {'días' if len(dias_lista) > 1 else 'día'} | "
+                    f"Total: **${resumen_dias_calc['total_unificado']:,.2f}**)."
+                )
+                registrar_auditoria(
+                    nombre_efectivo,
+                    "Creación de Servicio",
+                    f"ID: {id_base} | Días: {len(dias_lista)} | Evento: {tipo_ev.strip()} | Adic: ${resumen_dias_calc['total_adicionales']:,.2f} | Comb: ${resumen_dias_calc['total_combustible']:,.2f}",
+                )
+                str_lit.session_state.form_counter += 1
+                str_lit.cache_data.clear()
             else:
-                for _, row in df_pend.iterrows():
-                    id_serv = row.get(COL_ID_SERV) or row.iloc[0]
-                    fec_ev = str(row.get(COL_FECHA) or '')
-                    with str_lit.expander(f"📌 {id_serv} | Fecha: {fec_ev}"):
-                        with str_lit.form(f"form_asist_1_{id_serv}"):
-                            file_a1 = str_lit.file_uploader("Planilla Asistencia (Escaneada / Foto)", type=["png", "jpg", "jpeg", "pdf"], key=f"f1_{id_serv}")
-                            sub_a1 = str_lit.form_submit_button("📤 Subir Archivo al Expediente")
-                        if sub_a1 and file_a1:
-                            ext_a, type_a = _extension_y_tipo_envio(file_a1)
-                            payload = {
-                                "action": "subir_asistencia",
-                                "id_servicio": str(id_serv),
-                                "dia_num": 1,
-                                "file_asist_base64": preparar_archivo_base64(file_a1),
-                                "name_asist": f"{id_serv}_asistencia.{ext_a}",
-                                "type_asist": type_a,
-                            }
-                            with str_lit.spinner("Procesando y subiendo archivo..."):
-                                res = _post_apps_script(payload)
-                                if res.get("status") == "success":
-                                    str_lit.success("✅ ¡Planilla cargada!")
-                                    str_lit.cache_data.clear(); str_lit.rerun()
-                                else: str_lit.error(f"Error: {res.get('message')}")
-        else:
-            str_lit.info("No hay servicios registrados.")
+                str_lit.error(f"Error al guardar: {' | '.join(errores_envio)}")
 
-    elif seccion_col == "📜 Historial":
-        str_lit.subheader("Historial General")
-        if not df_propio.empty:
-            rango_hist = str_lit.date_input("Filtrar historial por fecha (o rango):", value=[], key="rango_hist_col")
-            df_hist_mostrar = filtrar_por_rango_fecha(df_propio, COL_FECHA, rango_hist)
-            str_lit.dataframe(_agrupar_eventos_multidia_df(df_hist_mostrar), use_container_width=True)
-
-            str_lit.markdown("### 📄 Expedientes y Planillas Individuales")
-            df_hist_ord = _ordenar_df_por_fecha_asc(df_hist_mostrar, COL_FECHA).iloc[::-1]
-
-            for _, row in df_hist_ord.iterrows():
-                id_s = str(row.get(COL_ID_SERV, "")).strip()
-                fec_s = str(row.get(COL_FECHA, "")).strip()
-                ev_s = str(row.get(COL_TIPO_EV, "")).strip()
-                est_c = str(row.get(COL_ESTADO_CENTRAL, "")).strip()
-
-                with str_lit.expander(f"📌 {id_s} | {fec_s} | {ev_s} ({est_c})"):
-                    c1, c2 = str_lit.columns(2)
-                    with c1:
-                        if str_lit.button("📄 Preparar Informe PDF (Unificado)", key=f"prep_pdf_hist_{id_s}"):
-                            ruta_pdf = generar_pdf_servicio(row, df_todos=df_propio)
-                            with open(ruta_pdf, "rb") as f:
-                                bytes_pdf = f.read()
-                            os.unlink(ruta_pdf)
-                            id_base_dl = re.sub(r'_D\d+$', '', id_s)
-                            str_lit.download_button(
-                                label="⬇️ Descargar Informe PDF",
-                                data=bytes_pdf,
-                                file_name=f"Informe_{id_base_dl}.pdf",
-                                mime="application/pdf",
-                                key=f"dl_pdf_hist_{id_s}",
-                            )
-                    with c2:
-                        df_asist_ev = pd.DataFrame()
-                        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-                            df_asist_ev = df_asist[df_asist[COL_ID_SERV].astype(str).str.strip() == id_s]
-
-                        if not df_asist_ev.empty:
-                            html_rep = generar_reporte_html(
-                                df_asist_ev,
-                                id_s,
-                                ev_s,
-                                fec_s,
-                                str(row.get(COL_HORARIO, "")),
-                                str(row.get(COL_UBI, "")),
-                                regional_evento=str(row.get(COL_REGIONAL, "")),
-                            )
-                            str_lit.download_button(
-                                label=f"📋 Planilla Asistencia ({len(df_asist_ev)} ef.)",
-                                data=html_rep.encode("utf-8"),
-                                file_name=f"Asistencia_{id_s}.html",
-                                mime="text/html",
-                                key=f"dl_asist_hist_{id_s}",
-                            )
-                        else:
-                            str_lit.caption("⏳ Sin asistencia digital cargada aún para esta jornada.")
-        else:
-            str_lit.info("No hay registros disponibles.")
-
-# --- VISTA DEL OBSERVADOR (SOLO LECTURA GLOBAL) ---
-def vista_observador():
-    nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Observador")
-    saludo = obtener_saludo(nombre_efectivo)
+# --- 1. VISTA COLABORADOR ---
+def vista_colaborador():
+    dep = str_lit.session_state.dependencia
+    reg = str_lit.session_state.regional
+    nombre_efectivo = str_lit.session_state.nombre_apellido
     
-    str_lit.sidebar.markdown(f"👁️ **{nombre_efectivo}**")
-    str_lit.sidebar.caption("Rol: Observador (Solo lectura)")
+    str_lit.sidebar.markdown(f"**{obtener_saludo(nombre_efectivo)}**")
+    str_lit.sidebar.info(f"📍 **Dependencia:** {dep}\n\n🏢 **Regional:** {reg}\n\n👤 **Rol:** Colaborador")
     boton_refrescar()
     if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
 
-    str_lit.markdown(f"### {saludo}")
-    str_lit.markdown("#### Panel Provincial de Consulta y Descarga")
+    seccion_col = str_lit.radio(
+        "Módulo Colaborador:",
+        ["➕ Cargar Servicio", "📋 Mis Servicios", "📲 Enlaces"],
+        horizontal=True,
+        label_visibility="collapsed"
+    )
+    
+    if seccion_col == "➕ Cargar Servicio":
+        render_formulario_carga(reg, dep, "Colaborador", nombre_efectivo)
+
+    elif seccion_col == "📋 Mis Servicios":
+        str_lit.subheader(f"Historial de {dep}")
+        data = cargar_servicios_df()
+        if not data.empty and COL_DEP in data.columns:
+            mis = data[data[COL_DEP].astype(str).str.strip() == str(dep).strip()]
+            mis_agrup = _ordenar_df_por_fecha_asc(_agrupar_eventos_multidia_df(mis), COL_FECHA)
+            str_lit.dataframe(mis_agrup, use_container_width=True)
+            if not mis_agrup.empty:
+                opciones_mis = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, '')} ({r.get(COL_FECHA, '')})" for _, r in mis_agrup.iterrows()]
+                id_sel_col = str_lit.selectbox("Seleccionar expediente para descargar PDF:", options=opciones_mis)
+                if str_lit.button("📥 Descargar PDF del Expediente"):
+                    id_solo = id_sel_col.split(" | ")[0].strip()
+                    row = _buscar_fila_por_id_o_base(mis, id_solo)
+                    ruta_pdf = generar_pdf_servicio(row, df_todos=mis)
+                    with open(ruta_pdf, "rb") as f:
+                        str_lit.download_button("⬇️ Guardar PDF", data=f.read(), file_name=f"Expediente_{id_solo}.pdf", mime="application/pdf")
+                    os.unlink(ruta_pdf)
+        else:
+            str_lit.info("No hay servicios cargados para esta dependencia.")
+
+    elif seccion_col == "📲 Enlaces":
+        str_lit.subheader(f"Enlaces de Asistencia - {dep}")
+        data = cargar_servicios_df()
+        col_enlace_real = next((c for c in data.columns if "Enlace Asistencia" in str(c)), COL_ENLACE_ASIST) if not data.empty else COL_ENLACE_ASIST
+        
+        if not data.empty and COL_DEP in data.columns and col_enlace_real in data.columns:
+            df_env_col = data[
+                (data[COL_DEP].astype(str).str.strip() == str(dep).strip()) & 
+                (data[col_enlace_real].astype(str).str.startswith("http"))
+            ]
+            if not df_env_col.empty:
+                rango_env_col = str_lit.date_input("📅 Filtrar enlaces por fecha (o rango):", value=[], key="rango_env_col")
+                df_env_col = filtrar_por_rango_fecha(df_env_col, COL_FECHA, rango_env_col)
+                df_env_col = _ordenar_df_por_fecha_asc(df_env_col, COL_FECHA)
+                str_lit.dataframe(df_env_col[[COL_ID_SERV, COL_DEP, COL_TIPO_EV, COL_FECHA, col_enlace_real]], use_container_width=True)
+
+                opciones_env = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} ({r.get(COL_FECHA, '')})" for _, r in df_env_col.iterrows()]
+                sel_env = str_lit.selectbox("Seleccioná el evento para compartir el link:", options=opciones_env, key="sel_env_col")
+                
+                if sel_env:
+                    id_sel_env = sel_env.split(" | ")[0].strip()
+                    row_env = df_env_col[df_env_col[COL_ID_SERV].astype(str).str.strip() == id_sel_env].iloc[0]
+                    link_asist = str(row_env.get(col_enlace_real, "")).strip()
+                    evento_nom = str(row_env.get(COL_TIPO_EV, "")).strip()
+                    fecha_ev = str(row_env.get(COL_FECHA, "")).strip()
+                    
+                    str_lit.markdown(f"**🔗 Link directo para el Jefe de Servicio:**")
+                    str_lit.code(link_asist, language="text")
+                    
+                    c_qr, c_wa = str_lit.columns([1, 2])
+                    with c_qr:
+                        qr_buf = generar_qr_bytes(link_asist)
+                        str_lit.image(qr_buf, caption="Escaneá con la cámara", width=160)
+                    with c_wa:
+                        mensaje_wa = f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n📌 *Evento:* {evento_nom}\n📅 *Fecha:* {fecha_ev}\n🆔 *ID:* {id_sel_env}\n\nPor favor, ingresá al siguiente enlace para registrar el presente de los efectivos asignados:\n👉 {link_asist}"
+                        url_wa = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
+                        str_lit.markdown(f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Enviar Link por WhatsApp</a>", unsafe_allow_html=True)
+            else:
+                str_lit.info("Aún no hay enlaces generados para tu dependencia. Deben ser aprobados primero por la Regional.")
+        else:
+            str_lit.info("No hay enlaces disponibles.")
+
+# --- 2. VISTA OBSERVADOR (CENTRAL D-3 / REGIONAL) ---
+def vista_observador():
+    nombre_efectivo = str_lit.session_state.nombre_apellido
+    reg_usuario = str_lit.session_state.regional
+    ve_todas = es_super_admin() or reg_usuario in ("", "Todas", "Central", "D-3")
+
+    str_lit.sidebar.markdown(f"**{obtener_saludo(nombre_efectivo)}**")
+    str_lit.sidebar.info(f"👁️ **Rol:** Observador\n\n🏢 **Ámbito:** {'Todas las Regionales' if ve_todas else reg_usuario}")
+    boton_refrescar()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
+
+    seccion_obs = str_lit.radio(
+        "Módulo Observador:",
+        ["📄 Expedientes", "📊 Planillas de Asistencia"],
+        horizontal=True,
+        label_visibility="collapsed"
+    )
     
     data = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
-    regionales_disponibles = ["Todas las Regionales"] + sorted(list(set(REGIONALES_VALIDAS + (data[COL_REGIONAL].dropna().unique().tolist() if not data.empty and COL_REGIONAL in data.columns else []))))
-    regional_sel = str_lit.selectbox("Filtrar por Unidad Regional:", options=regionales_disponibles, key="reg_obs")
-
-    data_vista = data.copy()
-    if not data_vista.empty and regional_sel != "Todas las Regionales" and COL_REGIONAL in data_vista.columns:
-        data_vista = data_vista[data_vista[COL_REGIONAL].astype(str).str.strip() == regional_sel]
-
-    total_servicios = len(data_vista) if not data_vista.empty else 0
-    total_monto = 0.0
-    pendientes_asist = 0
-    
-    if not data_vista.empty:
-        for _, r in data_vista.iterrows():
-            total_monto += _obtener_desglose_economico(r)["total"]
-        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-            ids_asist_cargados = set(df_asist[COL_ID_SERV].astype(str).unique())
-            ids_serv_vista = set(data_vista[COL_ID_SERV].astype(str).unique())
-            pendientes_asist = len(ids_serv_vista - ids_asist_cargados)
-        else:
-            pendientes_asist = len(data_vista)
-
-    c1, c2, c3 = str_lit.columns(3)
-    with c1:
-        str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Total Servicios</div><div class="kpi-value">{total_servicios}</div></div>', unsafe_allow_html=True)
-    with c2:
-        str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Monto Facturado</div><div class="kpi-value">${total_monto:,.0f}</div></div>', unsafe_allow_html=True)
-    with c3:
-        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asist.</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
-    
-    str_lit.markdown("<br>", unsafe_allow_html=True)
-
-    seccion_obs = str_lit.radio(
-        "Sección Observador",
-        ["📄 Expedientes", "📊 Planillas de Asistencia"],
-        horizontal=True,
-        label_visibility="collapsed",
-        key="nav_obs",
-    )
+    if not data.empty and not ve_todas and COL_REGIONAL in data.columns:
+        data_vista = data[data[COL_REGIONAL].astype(str).str.strip() == reg_usuario].copy()
+    else:
+        data_vista = data.copy()
 
     if seccion_obs == "📄 Expedientes":
-        str_lit.subheader("Listado de Expedientes")
+        str_lit.subheader("Expedientes Operativos")
         if not data_vista.empty:
-            c_b1, c_b2 = str_lit.columns(2)
-            with c_b1:
-                busqueda = str_lit.text_input("🔍 Buscar por ID, Evento, Organizador o Dependencia:", key="busq_obs")
-            with c_b2:
-                rango_fecha_obs = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_obs")
+            c1, c2 = str_lit.columns(2)
+            with c1:
+                if ve_todas:
+                    regs_disp = ["Todas"] + sorted([r for r in data_vista[COL_REGIONAL].astype(str).unique() if r.strip()])
+                    regional_sel = str_lit.selectbox("Filtrar por Regional:", regs_disp)
+                else:
+                    regional_sel = reg_usuario
+                    str_lit.text_input("Regional asignada:", value=reg_usuario, disabled=True)
+            with c2:
+                estado_sel = str_lit.selectbox("Filtrar por Estado:", ["Todos", "🟡 Pendiente", "🟢 Aprobado", "🔴 Rechazado"])
             
             df_filtrado = data_vista.copy()
+            if ve_todas and regional_sel != "Todas":
+                df_filtrado = df_filtrado[df_filtrado[COL_REGIONAL] == regional_sel]
+            if estado_sel != "Todos":
+                df_filtrado = df_filtrado[df_filtrado[COL_ESTADO_CENTRAL].astype(str).str.contains(estado_sel.split()[1], na=False)]
+
+            rango_fecha_obs = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_obs_exp")
             df_filtrado = filtrar_por_rango_fecha(df_filtrado, COL_FECHA, rango_fecha_obs)
 
-            if busqueda:
-                mask = (
-                    df_filtrado[COL_ID_SERV].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_REGIONAL].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_DEP].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_TIPO_EV].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_ORGANIZADOR].astype(str).str.contains(busqueda, case=False, na=False)
-                )
-                df_filtrado = df_filtrado[mask]
-
-            df_filtrado_agrup = _agrupar_eventos_multidia_df(df_filtrado)
+            df_filtrado_agrup = _ordenar_df_por_fecha_asc(_agrupar_eventos_multidia_df(df_filtrado), COL_FECHA)
             str_lit.dataframe(df_filtrado_agrup, use_container_width=True)
 
             rango_obs_txt = f"{regional_sel} | {rango_fecha_obs}" if rango_fecha_obs else regional_sel
@@ -2456,61 +2139,53 @@ def vista_observador():
             
             opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_agrup.iterrows()]
             if opciones:
-                elegido = str_lit.selectbox("Seleccionar servicio para descargar PDF", options=opciones, key="sel_obs")
-                if elegido:
-                    id_sel = elegido.split(" - ")[0]
-                    row_data = _buscar_fila_por_id_o_base(data, id_sel)
-                    str_lit.markdown("---")
-                    
-                    if str_lit.button("🖨️ Generar PDF con Constancias"):
-                        with str_lit.spinner("Generando PDF..."):
-                            pdf_path = generar_pdf_servicio(row_data, df_todos=data)
-                            with open(pdf_path, "rb") as f: pdf_bytes = f.read()
-                            os.unlink(pdf_path)
-                            
-                            nombre_ev = limpiar_texto_archivo(row_data.get(COL_TIPO_EV, ""))
-                            fec_sel = str(row_data.get(COL_FECHA, ""))
-                            try:
-                                partes_fecha = fec_sel.split("/")
-                                fecha_formateada = f"{partes_fecha[0].zfill(2)}{partes_fecha[1].zfill(2)}{partes_fecha[2][-2:]}" if len(partes_fecha) == 3 else fec_sel.replace("/", "")
-                            except: fecha_formateada = fec_sel.replace("/", "")
-                            
-                            nombre_archivo = f"Contratacion_Servicio_Adicional_{nombre_ev}_{fecha_formateada}.pdf".replace(" ", "_")
-                            str_lit.download_button(label=f"⬇️ Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
+                sel = str_lit.selectbox("Seleccionar expediente para descargar PDF:", options=opciones)
+                if str_lit.button("📥 Generar y Descargar PDF"):
+                    id_solo = sel.split(" - ")[0].strip()
+                    row = _buscar_fila_por_id_o_base(df_filtrado, id_solo)
+                    ruta_pdf = generar_pdf_servicio(row, df_todos=df_filtrado)
+                    with open(ruta_pdf, "rb") as f:
+                        str_lit.download_button("⬇️ Descargar PDF", data=f.read(), file_name=f"Expediente_{id_solo}.pdf", mime="application/pdf")
+                    os.unlink(ruta_pdf)
+        else:
+            str_lit.info("No hay registros disponibles.")
 
     elif seccion_obs == "📊 Planillas de Asistencia":
-        str_lit.subheader("Listado de Planillas de Asistencia")
-        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-            df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
-            if COL_ID_SERV in data_vista.columns:
-                df_resumen = pd.merge(df_agrupado, data_vista, on=COL_ID_SERV, how="inner")
-            else:
-                df_resumen = pd.DataFrame()
+        str_lit.subheader("Planillas de Asistencia Digital")
+        if not df_asist.empty and COL_ID_SERV in df_asist.columns and not data_vista.empty:
+            df_asist_norm = df_asist.copy()
+            df_asist_norm[COL_ID_SERV] = df_asist_norm[COL_ID_SERV].astype(str).str.strip()
+            df_agrupado = df_asist_norm.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
+
+            data_norm = data_vista.copy()
+            data_norm[COL_ID_SERV] = data_norm[COL_ID_SERV].astype(str).str.strip()
+            df_resumen = pd.merge(df_agrupado, data_norm, on=COL_ID_SERV, how="inner")
 
             if not df_resumen.empty:
-                c_a1, c_a2 = str_lit.columns(2)
-                with c_a1:
+                c_ob1, c_ob2 = str_lit.columns(2)
+                with c_ob1:
                     busqueda_asist = str_lit.text_input("🔍 Buscar evento por nombre:", key="busq_asist_obs")
-                with c_a2:
+                with c_ob2:
                     rango_asist_obs = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_asist_obs")
 
                 df_resumen = filtrar_por_rango_fecha(df_resumen, COL_FECHA, rango_asist_obs)
                 if busqueda_asist:
                     df_resumen = df_resumen[df_resumen[COL_TIPO_EV].astype(str).str.contains(busqueda_asist, case=False, na=False)]
+                df_resumen = _ordenar_df_por_fecha_asc(df_resumen, COL_FECHA)
 
                 cols_a_mostrar = [COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, "Efectivos_Cargados"]
                 str_lit.dataframe(df_resumen[cols_a_mostrar], use_container_width=True)
                 str_lit.markdown("---")
                 
                 opciones_eventos = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} - {r.get(COL_FECHA, '')} ({r.get(COL_UBI, '')})" for _, r in df_resumen.iterrows()]
-                evento_elegido = str_lit.selectbox("Seleccioná el evento para descargar la planilla:", options=opciones_eventos, key="sel_asist_obs")
+                evento_elegido = str_lit.selectbox("Seleccioná el evento:", options=opciones_eventos, key="sel_asist_obs")
                 
                 if evento_elegido:
-                    id_sel_asist = evento_elegido.split(" | ")[0]
-                    df_filtrado_evento = df_asist[df_asist[COL_ID_SERV].astype(str) == id_sel_asist]
-                    row_serv_asist = df_resumen[df_resumen[COL_ID_SERV].astype(str) == id_sel_asist].iloc[0]
+                    id_sel_asist = evento_elegido.split(" | ")[0].strip()
+                    df_filtrado_evento = df_asist_norm[df_asist_norm[COL_ID_SERV] == id_sel_asist]
+                    row_serv_asist = df_resumen[df_resumen[COL_ID_SERV] == id_sel_asist].iloc[0]
                     
-                    if str_lit.button("🖨️ Generar Reporte Web (HTML)"):
+                    if str_lit.button("🖨️ Generar Reporte Web (HTML)", key="btn_html_obs"):
                         with str_lit.spinner("Generando reporte..."):
                             html_content = generar_reporte_html(
                                 df_filtrado_evento, id_sel_asist, str(row_serv_asist.get(COL_TIPO_EV, "")), 
@@ -2527,134 +2202,88 @@ def vista_observador():
                                 mime="text/html", help="Descargá este archivo para enviarlo o imprimirlo."
                             )
             else:
-                str_lit.info("No hay planillas de asistencia para el filtro seleccionado.")
+                str_lit.info("No hay planillas de asistencia cargadas.")
         else:
             str_lit.info("Aún no hay registros de asistencia.")
 
-# --- PANEL DE ADMINISTRACIÓN ---
+# --- 3. VISTA ADMINISTRADOR (REGIONAL) ---
 def vista_admin():
-    nombre_efectivo = str_lit.session_state.get("nombre_apellido", "Administrador")
-    regional_admin = str(str_lit.session_state.get("regional", "")).strip()
+    nombre_efectivo = str_lit.session_state.nombre_apellido
+    regional_admin = str_lit.session_state.regional
     super_admin = es_super_admin()
-    saludo = obtener_saludo(nombre_efectivo)
 
-    etiqueta_rol = "👑 Super Administrador" if super_admin else f"🛡️ Administrador ({regional_admin})"
-    str_lit.sidebar.markdown(f"👤 **{nombre_efectivo}**")
-    str_lit.sidebar.caption(etiqueta_rol)
-
-    modo_mant_actual = verificar_modo_mantenimiento()
-
-    if super_admin:
-        str_lit.sidebar.markdown("---")
-        str_lit.sidebar.subheader("🛠️ Control de Sistema")
-        nuevo_modo_toggle = str_lit.sidebar.toggle("Modo Mantenimiento", value=modo_mant_actual)
-        
-        if nuevo_modo_toggle != modo_mant_actual:
-            estado_str = "ACTIVO" if nuevo_modo_toggle else "INACTIVO"
-            with str_lit.spinner("Actualizando..."):
-                res = _post_apps_script({"action": "set_mantenimiento", "estado": estado_str})
-                if res.get("status") == "success":
-                    registrar_auditoria(nombre_efectivo, "Modo Mantenimiento", estado_str)
-                    str_lit.cache_data.clear(); str_lit.success(f"Modo: {estado_str}"); str_lit.rerun()
-                else: str_lit.error("No se pudo actualizar el mantenimiento.")
-
+    str_lit.sidebar.markdown(f"**{obtener_saludo(nombre_efectivo)}**")
+    str_lit.sidebar.info(
+        f"⚙️ **Panel Regional**\n\n🏢 **Regional:** {regional_admin}\n\n"
+        f"{'👑 **Super Administrador (Global)**' if super_admin else '🔒 **Administrador Regional**'}"
+    )
     boton_refrescar()
     if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
-
-    str_lit.markdown(f"### {saludo}")
-    str_lit.markdown("#### Resumen General")
     
-    data_total = cargar_servicios_df()
+    data_raw = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
 
-    if super_admin:
-        regionales_disp = ["Todas las Regionales"] + sorted(list(set(REGIONALES_VALIDAS + (data_total[COL_REGIONAL].dropna().unique().tolist() if not data_total.empty and COL_REGIONAL in data_total.columns else []))))
-        regional_filtro = str_lit.selectbox("Filtrar vista por Regional:", options=regionales_disp, key="reg_superadmin")
-        if not data_total.empty and regional_filtro != "Todas las Regionales" and COL_REGIONAL in data_total.columns:
-            data = data_total[data_total[COL_REGIONAL].astype(str).str.strip() == regional_filtro].copy()
+    if not data_raw.empty and COL_REGIONAL in data_raw.columns:
+        if super_admin:
+            regs_disponibles = ["Todas las Regionales"] + sorted(
+                list(set(REGIONALES_VALIDAS + [r for r in data_raw[COL_REGIONAL].astype(str).unique() if r.strip()]))
+            )
+            idx_def = regs_disponibles.index(regional_admin) if regional_admin in regs_disponibles else 0
+            regional_filtro = str_lit.sidebar.selectbox("🌐 Ver Regional:", regs_disponibles, index=idx_def)
+            if regional_filtro == "Todas las Regionales":
+                data = data_raw.copy()
+            else:
+                data = data_raw[data_raw[COL_REGIONAL].astype(str).str.strip() == regional_filtro].copy()
         else:
-            data = data_total.copy()
+            regional_filtro = regional_admin
+            data = data_raw[data_raw[COL_REGIONAL].astype(str).str.strip() == regional_admin].copy()
     else:
         regional_filtro = regional_admin
-        str_lit.info(f"📍 Ámbito operativo: **{regional_admin}**")
-        if not data_total.empty and COL_REGIONAL in data_total.columns:
-            data = data_total[data_total[COL_REGIONAL].astype(str).str.strip() == regional_admin].copy()
-        else:
-            data = pd.DataFrame()
+        data = data_raw.copy()
 
-    total_servicios = len(data) if not data.empty else 0
-    total_monto = 0.0
-    pendientes_asist = 0
-    
+    # KPIs con Tarjetas Compactas
     if not data.empty:
-        for _, r in data.iterrows():
-            total_monto += _obtener_desglose_economico(r)["total"]
-        if not df_asist.empty and COL_ID_SERV in df_asist.columns:
-            ids_asist_cargados = set(df_asist[COL_ID_SERV].astype(str).unique())
-            ids_serv_vista = set(data[COL_ID_SERV].astype(str).unique())
-            pendientes_asist = len(ids_serv_vista - ids_asist_cargados)
-        else:
-            pendientes_asist = len(data)
+        k1, k2, k3, k4 = str_lit.columns(4)
+        total_serv = len(data)
+        pendientes = len(data[data[COL_ESTADO_CENTRAL].astype(str).str.contains("Pendiente", na=False)])
+        aprobados = len(data[data[COL_ESTADO_CENTRAL].astype(str).str.contains("Aprobado", na=False)])
+        total_recaudado = sum(_obtener_desglose_economico(r)["total"] for _, r in data.iterrows())
+        
+        k1.markdown(f"<div class='kpi-card'><div class='kpi-title'>Servicios ({regional_filtro})</div><div class='kpi-value'>{total_serv}</div></div>", unsafe_allow_html=True)
+        k2.markdown(f"<div class='kpi-card kpi-alert'><div class='kpi-title'>Pendientes</div><div class='kpi-value'>{pendientes}</div></div>", unsafe_allow_html=True)
+        k3.markdown(f"<div class='kpi-card'><div class='kpi-title'>Aprobados</div><div class='kpi-value'>{aprobados}</div></div>", unsafe_allow_html=True)
+        k4.markdown(f"<div class='kpi-card'><div class='kpi-title'>Recaudado</div><div class='kpi-value'>${total_recaudado:,.0f}</div></div>", unsafe_allow_html=True)
+        str_lit.markdown("<br>", unsafe_allow_html=True)
 
-    cols_kpi = str_lit.columns(4 if super_admin else 3)
-    with cols_kpi[0]:
-        str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Total Servicios</div><div class="kpi-value">{total_servicios}</div></div>', unsafe_allow_html=True)
-    with cols_kpi[1]:
-        str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Monto Facturado</div><div class="kpi-value">${total_monto:,.0f}</div></div>', unsafe_allow_html=True)
-    with cols_kpi[2]:
-        str_lit.markdown(f'<div class="kpi-card kpi-alert"><div class="kpi-title">Pendientes Asist.</div><div class="kpi-value">{pendientes_asist}</div></div>', unsafe_allow_html=True)
+    opciones_admin = ["📄 Expedientes", "➕ Cargar", "📲 Enlaces", "📊 Asistencias", "⚙️ Config."]
     if super_admin:
-        with cols_kpi[3]:
-            estado_str = "ACTIVO" if modo_mant_actual else "OPERATIVO"
-            color_str = "#d9534f" if modo_mant_actual else "#28a745"
-            str_lit.markdown(f'<div class="kpi-card"><div class="kpi-title">Estado Sistema</div><div class="kpi-value" style="color:{color_str};">{estado_str}</div></div>', unsafe_allow_html=True)
-    
-    str_lit.markdown("<br>", unsafe_allow_html=True)
-
-    opciones_nav = ["📄 Expedientes", "📲 Enlaces", "📊 Asistencias"]
-    if super_admin:
-        opciones_nav.extend(["💲 Tarifas", "📋 Auditoría", "🧹 Mantenimiento"])
+        opciones_admin.append("🕵️ Auditoría")
 
     seccion_adm = str_lit.radio(
-        "Sección Administrador",
-        opciones_nav,
+        "Módulo Administrador:",
+        opciones_admin,
         horizontal=True,
-        label_visibility="collapsed",
-        key="nav_adm",
+        label_visibility="collapsed"
     )
-
+    
     if seccion_adm == "📄 Expedientes":
-        str_lit.subheader("Gestión de Expedientes")
+        str_lit.subheader(f"Auditoría y Aprobación - {regional_filtro}")
         if not data.empty:
-            c_f1, c_f2 = str_lit.columns(2)
-            with c_f1:
-                busqueda = str_lit.text_input("🔍 Buscar por ID, Evento, Organizador o Dependencia:", key="busq_exp")
-            with c_f2:
-                rango_fecha_exp = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_exp")
+            c1, c2 = str_lit.columns(2)
+            with c1:
+                deps_disp = ["Todas"] + sorted([d for d in data[COL_DEP].astype(str).unique() if d.strip()])
+                dep_sel = str_lit.selectbox("Filtrar por Dependencia:", deps_disp)
+            with c2:
+                estado_sel = str_lit.selectbox("Filtrar por Estado:", ["Todos", "🟡 Pendiente", "🟢 Aprobado", "🔴 Rechazado"])
             
-            filtro_estado = str_lit.radio("Filtrar expedientes:", ["Todas", "🟡 Pendientes", "🟢 Enviadas"], horizontal=True, key="filtro_exp")
             df_filtrado = data.copy()
-            
-            col_estado_real = next((c for c in df_filtrado.columns if "Estado Central" in str(c)), "Estado Central")
-            
-            if filtro_estado == "🟡 Pendientes" and col_estado_real in df_filtrado.columns:
-                df_filtrado = df_filtrado[~df_filtrado[col_estado_real].astype(str).str.contains("Enviado", na=False)]
-            elif filtro_estado == "🟢 Enviadas" and col_estado_real in df_filtrado.columns:
-                df_filtrado = df_filtrado[df_filtrado[col_estado_real].astype(str).str.contains("Enviado", na=False)]
+            if dep_sel != "Todas": df_filtrado = df_filtrado[df_filtrado[COL_DEP] == dep_sel]
+            if estado_sel != "Todos": df_filtrado = df_filtrado[df_filtrado[COL_ESTADO_CENTRAL].astype(str).str.contains(estado_sel.split()[1], na=False)]
 
+            rango_fecha_exp = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_adm_exp")
             df_filtrado = filtrar_por_rango_fecha(df_filtrado, COL_FECHA, rango_fecha_exp)
 
-            if busqueda:
-                mask = (
-                    df_filtrado[COL_ID_SERV].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_REGIONAL].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_DEP].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_TIPO_EV].astype(str).str.contains(busqueda, case=False, na=False) |
-                    df_filtrado[COL_ORGANIZADOR].astype(str).str.contains(busqueda, case=False, na=False)
-                )
-                df_filtrado = df_filtrado[mask]
-
-            df_filtrado_agrup = _agrupar_eventos_multidia_df(df_filtrado)
+            df_filtrado_agrup = _ordenar_df_por_fecha_asc(_agrupar_eventos_multidia_df(df_filtrado), COL_FECHA)
             str_lit.dataframe(df_filtrado_agrup, use_container_width=True)
 
             rango_exp_txt = f"{regional_filtro} | {rango_fecha_exp}" if rango_fecha_exp else regional_filtro
@@ -2662,156 +2291,210 @@ def vista_admin():
             
             opciones = [f"{r.get(COL_ID_SERV, '')} - {r.get(COL_REGIONAL, '')} / {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_agrup.iterrows()]
             if opciones:
-                elegido = str_lit.selectbox("Seleccionar servicio para despachar", options=opciones, key="sel_exp")
-                if elegido:
-                    id_sel = elegido.split(" - ")[0]
-                    row_data = _buscar_fila_por_id_o_base(data_total, id_sel)
-                    ids_objetivo_lote = [
-                        str(x).strip()
-                        for x in data_total[data_total[COL_ID_SERV].astype(str).str.strip().str.startswith(id_sel + "_D")][COL_ID_SERV].tolist()
-                    ] or [str(row_data.get(COL_ID_SERV, id_sel)).strip()]
-                    reg_servicio = str(row_data.get(COL_REGIONAL, "")).strip()
-                    puede_modificar = (reg_servicio == regional_admin)
+                sel = str_lit.selectbox("Seleccionar expediente para auditar:", options=opciones)
+                id_solo = sel.split(" - ")[0].strip()
+                row_sel = _buscar_fila_por_id_o_base(df_filtrado, id_solo)
+                reg_del_expediente = str(row_sel.get(COL_REGIONAL, "")).strip()
+                puede_gestionar = (reg_del_expediente == regional_admin)
 
-                    str_lit.markdown("---")
-                    if not puede_modificar:
-                        str_lit.info(f"👁️ Este expediente pertenece a **{reg_servicio}**. Podés descargar su PDF, pero solo el administrador de esa Regional puede modificar su estado o suspenderlo.")
+                if not puede_gestionar:
+                    str_lit.info(f"👁️ Modo solo lectura: este expediente pertenece a **{reg_del_expediente}**. Solo su Administrador Regional puede aprobarlo, editarlo o rechazarlo.")
 
-                    if puede_modificar:
-                        with str_lit.expander("🛑 Opciones de Suspensión"):
-                            motivo_susp = str_lit.radio("Motivo:", ["Cancelación Definitiva", "Reprogramación"], key=f"susp_mot_{id_sel}")
-                            nueva_fecha = None
-                            if motivo_susp == "Reprogramación":
-                                nueva_fecha = str_lit.date_input("Nueva Fecha", key=f"susp_fec_{id_sel}")
+                col_hab = next((c for c in row_sel.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
+                col_comp = next((c for c in row_sel.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
+                col_cont = next((c for c in row_sel.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
+                
+                url_h = str(row_sel.get(col_hab, "")).strip()
+                url_c = str(row_sel.get(col_comp, "")).strip()
+                url_t = str(row_sel.get(col_cont, "")).strip()
+                
+                c_doc1, c_doc2, c_doc3 = str_lit.columns(3)
+                with c_doc1:
+                    if url_h.startswith("http"): str_lit.markdown(f"[📄 Ver Habilitación]({url_h})")
+                    else: str_lit.caption("Sin Habilitación")
+                with c_doc2:
+                    if url_c.startswith("http"): str_lit.markdown(f"[💳 Ver Comprobante]({url_c})")
+                    else: str_lit.caption("Sin Comprobante")
+                with c_doc3:
+                    if url_t.startswith("http"): str_lit.markdown(f"[📝 Ver Contrato]({url_t})")
+                    else: str_lit.caption("Sin Contrato")
+
+                c_b1, c_b2, c_b3 = str_lit.columns(3)
+                with c_b1:
+                    if str_lit.button("📥 PDF"):
+                        ruta_pdf = generar_pdf_servicio(row_sel, df_todos=df_filtrado)
+                        with open(ruta_pdf, "rb") as f:
+                            str_lit.download_button("⬇️ Bajar PDF", data=f.read(), file_name=f"Expediente_{id_solo}.pdf", mime="application/pdf")
+                        os.unlink(ruta_pdf)
+                if puede_gestionar:
+                    with c_b2:
+                        if str_lit.button("✅ Aprobar"):
+                            with str_lit.spinner("Aprobando..."):
+                                res = _post_apps_script({"action": "aprobar_servicio", "id_servicio": id_solo})
+                                if res.get("status") == "success":
+                                    str_lit.success("¡Aprobado!")
+                                    registrar_auditoria(nombre_efectivo, "Aprobación de Servicio", f"ID: {id_solo} ({reg_del_expediente})")
+                                    str_lit.cache_data.clear(); str_lit.rerun()
+                                else: str_lit.error(f"Error: {res.get('message')}")
+                    with c_b3:
+                        if str_lit.button("🔴 Rechazar"):
+                            with str_lit.spinner("Rechazando..."):
+                                res = _post_apps_script({"action": "rechazar_servicio", "id_servicio": id_solo})
+                                if res.get("status") == "success":
+                                    str_lit.warning("Rechazado.")
+                                    registrar_auditoria(nombre_efectivo, "Rechazo de Servicio", f"ID: {id_solo} ({reg_del_expediente})")
+                                    str_lit.cache_data.clear(); str_lit.rerun()
+                                else: str_lit.error(f"Error: {res.get('message')}")
+
+                if puede_gestionar:
+                    with str_lit.expander("✏️ Modificar Datos / Montos / Archivos", expanded=False):
+                        with str_lit.form(f"form_edit_{id_solo}"):
+                            e_tipo = str_lit.text_input("Tipo de Evento", value=str(row_sel.get(COL_TIPO_EV, "")))
+                            e_pred = str_lit.text_input("Predio / Lugar", value=str(row_sel.get(COL_UBI, "")))
+                            c_ef1, c_ef2 = str_lit.columns(2)
+                            with c_ef1:
+                                e_fec = str_lit.text_input("Fecha (DD/MM/AAAA)", value=str(row_sel.get(COL_FECHA, "")))
+                                e_org = str_lit.text_input("Organizador", value=str(row_sel.get(COL_ORGANIZADOR, "")))
+                                e_pag = str_lit.text_input("Pagador", value=str(row_sel.get("Pagador", "")))
+                            with c_ef2:
+                                e_hor = str_lit.text_input("Horario", value=str(row_sel.get(COL_HORARIO, "")))
+                                e_corg = str_lit.text_input("CUIL Organizador", value=str(row_sel.get("CUIL Organizador", "")), max_chars=11)
+                                e_cpag = str_lit.text_input("CUIL Pagador", value=str(row_sel.get("CUIL Pagador", "")), max_chars=11)
                             
-                            confirmar = str_lit.checkbox("Confirmo que deseo suspender este evento", key=f"conf_susp_{id_sel}")
+                            str_lit.markdown("**💰 Edición de Efectivos, Móviles y Montos**")
+                            c_em1, c_em2, c_em3 = str_lit.columns(3)
+                            with c_em1: e_jefes = str_lit.number_input("Cant. Jefes", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Jefes", 0), 0)))
+                            with c_em2: e_subs = str_lit.number_input("Cant. Subalternos", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Subalternos", 0), 0)))
+                            with c_em3: e_moviles = str_lit.number_input("Cant. Móviles", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Moviles", 0), 0)))
+
+                            desg_actual = _obtener_desglose_economico(row_sel)
+                            c_em4, c_em5, c_em6 = str_lit.columns(3)
+                            with c_em4: e_km = str_lit.number_input("Km Ida y Vuelta", min_value=0.0, value=_parsear_monto(row_sel.get("Km Movil", 0), 0.0), format="%.1f")
+                            with c_em5: e_monto_adic = str_lit.number_input("Monto Adicionales ($)", min_value=0.0, value=desg_actual["adicionales"], format="%.2f")
+                            with c_em6: e_monto_comb = str_lit.number_input("Monto Combustible ($)", min_value=0.0, value=desg_actual["combustible"], format="%.2f")
+
+                            e_monto_total_calc = e_monto_adic + e_monto_comb
+                            e_litros_calc = round(e_moviles * (e_km / 5.0), 2)
+                            str_lit.caption(f"Litros estimados: **{e_litros_calc:.2f} L** | Monto Total Unificado: **${e_monto_total_calc:,.2f}**")
+                            e_obs = str_lit.text_area("Observaciones", value=str(row_sel.get(COL_OBS, "")))
                             
-                            if str_lit.button("Confirmar Suspensión", type="primary", disabled=not confirmar):
-                                motivo_final = "Cancelado" if motivo_susp == "Cancelación Definitiva" else f"Reprogramado al {nueva_fecha.strftime('%d/%m/%Y')}"
-                                with str_lit.spinner("Suspendiendo..."):
-                                    ok_todos = True
-                                    msg_err = ""
-                                    for id_obj in ids_objetivo_lote:
-                                        res = _post_apps_script({"action": "suspender_servicio", "id_servicio": id_obj, "motivo": motivo_final})
-                                        if res.get("status") != "success":
-                                            ok_todos = False
-                                            msg_err = str(res.get("message", ""))
-                                    if ok_todos:
-                                        str_lit.success("Servicio suspendido.")
-                                        registrar_auditoria(nombre_efectivo, "Suspensión", f"ID: {', '.join(ids_objetivo_lote)} - Motivo: {motivo_final}")
+                            str_lit.markdown("**📎 Reemplazar Documentación (Opcional)**")
+                            ef_hab = str_lit.file_uploader("Nueva Habilitación", type=["pdf", "jpg", "jpeg", "png"])
+                            ef_comp = str_lit.file_uploader("Nuevo Comprobante", type=["pdf", "jpg", "jpeg", "png"])
+                            ef_cont = str_lit.file_uploader("Nuevo Contrato", type=["pdf", "jpg", "jpeg", "png"])
+                            
+                            if str_lit.form_submit_button("💾 Guardar Cambios"):
+                                with str_lit.spinner("Actualizando..."):
+                                    nom_limpio = limpiar_texto_archivo(e_tipo)
+                                    fec_arch = e_fec.replace("/", "-")
+                                    eh_ext, eh_tipo = _extension_y_tipo_envio(ef_hab) if ef_hab else ("", "")
+                                    ec_ext, ec_tipo = _extension_y_tipo_envio(ef_comp) if ef_comp else ("", "")
+                                    et_ext, et_tipo = _extension_y_tipo_envio(ef_cont) if ef_cont else ("", "")
+                                    payload_edit = {
+                                        "action": "editar_servicio",
+                                        "id_servicio": id_solo,
+                                        "tipo_evento": e_tipo,
+                                        "predio": e_pred,
+                                        "fecha_evento": e_fec,
+                                        "horario": e_hor,
+                                        "organizador": e_org,
+                                        "cuil_organizador": e_corg,
+                                        "pagador": e_pag,
+                                        "cuil_pagador": e_cpag,
+                                        "cant_jefes": e_jefes,
+                                        "cant_subalternos": e_subs,
+                                        "cant_moviles": e_moviles,
+                                        "km_movil": e_km,
+                                        "litros_combustible": e_litros_calc,
+                                        "monto_adicionales": e_monto_adic,
+                                        "monto_combustible": e_monto_comb,
+                                        "monto_total": e_monto_total_calc,
+                                        "observaciones": e_obs,
+                                        "archivo_hab_b64": preparar_archivo_base64(ef_hab) if ef_hab else "",
+                                        "archivo_hab_nombre": f"{fec_arch} - Habilitacion - {nom_limpio}.{eh_ext}" if ef_hab else "",
+                                        "archivo_hab_tipo": eh_tipo,
+                                        "archivo_comp_b64": preparar_archivo_base64(ef_comp) if ef_comp else "",
+                                        "archivo_comp_nombre": f"{fec_arch} - Comprobante - {nom_limpio}.{ec_ext}" if ef_comp else "",
+                                        "archivo_comp_tipo": ec_tipo,
+                                        "archivo_cont_b64": preparar_archivo_base64(ef_cont) if ef_cont else "",
+                                        "archivo_cont_nombre": f"{fec_arch} - Contrato - {nom_limpio}.{et_ext}" if ef_cont else "",
+                                        "archivo_cont_tipo": et_tipo,
+                                    }
+                                    res_ed = _post_apps_script(payload_edit)
+                                    if res_ed.get("status") == "success":
+                                        str_lit.success("Actualizado.")
+                                        registrar_auditoria(nombre_efectivo, "Edición de Servicio", f"ID: {id_solo} | Nuevo Total: ${e_monto_total_calc:,.2f}")
                                         str_lit.cache_data.clear(); str_lit.rerun()
-                                    else: str_lit.error(f"Error: {msg_err}")
-                    
-                    if str(row_data.get(COL_ESTADO_CENTRAL, "")).startswith("🔴"):
-                        if str_lit.button("📄 Generar Reporte de Suspensión"):
-                            with str_lit.spinner("Generando PDF..."):
-                                pdf_path = generar_pdf_suspension(row_data, str(row_data.get(COL_ESTADO_CENTRAL, "")))
-                                with open(pdf_path, "rb") as f: pdf_bytes = f.read()
-                                os.unlink(pdf_path)
-                                str_lit.download_button("⬇️ Descargar Reporte de Suspensión", data=pdf_bytes, file_name=f"Suspension_{id_sel}.pdf", mime="application/pdf")
-
-                    c_pdf, c_estado = str_lit.columns(2)
-                    with c_pdf:
-                        if str_lit.button("🖨️ Generar PDF con Constancias"):
-                            with str_lit.spinner("Generando PDF..."):
-                                pdf_path = generar_pdf_servicio(row_data, df_todos=data_total)
-                                with open(pdf_path, "rb") as f: pdf_bytes = f.read()
-                                os.unlink(pdf_path)
-                                
-                                nombre_ev = limpiar_texto_archivo(row_data.get(COL_TIPO_EV, ""))
-                                fec_sel = str(row_data.get(COL_FECHA, ""))
-                                try:
-                                    partes_fecha = fec_sel.split("/")
-                                    fecha_formateada = f"{partes_fecha[0].zfill(2)}{partes_fecha[1].zfill(2)}{partes_fecha[2][-2:]}" if len(partes_fecha) == 3 else fec_sel.replace("/", "")
-                                except: fecha_formateada = fec_sel.replace("/", "")
-                                
-                                nombre_archivo = f"Contratacion_Servicio_Adicional_{nombre_ev}_{fecha_formateada}.pdf".replace(" ", "_")
-                                str_lit.download_button(label=f"⬇️ Descargar {nombre_archivo}", data=pdf_bytes, file_name=nombre_archivo, mime="application/pdf")
-
-                    if puede_modificar:
-                        with c_estado:
-                            if str_lit.button("✅ Marcar como Enviado a Observador"):
-                                try:
-                                    hoja_serv = abrir_hoja(HOJA_SERVICIOS)
-                                    cabecera = hoja_serv.row_values(1)
-                                    col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Estado Central" in str(val)), -1)
-                                    if col_index != -1:
-                                        for id_obj in ids_objetivo_lote:
-                                            cell = hoja_serv.find(str(id_obj))
-                                            if cell:
-                                                hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado a Central")
-                                        str_lit.success("¡Marcado como enviado!")
-                                        registrar_auditoria(nombre_efectivo, "Envío a Observador", f"ID: {', '.join(ids_objetivo_lote)}")
-                                        str_lit.cache_data.clear(); str_lit.rerun()
-                                    else: str_lit.error("No se encontró la columna 'Estado Central'.")
-                                except Exception as e: str_lit.error(f"Error: {e}")
+                                    else: str_lit.error(f"Error: {res_ed.get('message')}")
         else:
-            str_lit.info("No hay expedientes para mostrar.")
+            str_lit.info("No hay expedientes para esta Regional.")
+
+    elif seccion_adm == "➕ Cargar":
+        render_formulario_carga(regional_admin, f"Central {regional_admin}", "Administrador", nombre_efectivo)
 
     elif seccion_adm == "📲 Enlaces":
-        str_lit.subheader("Enviar Enlace de Asistencia al Encargado")
-        if not data.empty:
-            c_e1, c_e2 = str_lit.columns(2)
-            with c_e1:
-                filtro_estado_env = str_lit.radio("Filtrar eventos:", ["Todas", "🟡 Pendientes", "🟢 Enviadas"], horizontal=True, key="filtro_env")
-            with c_e2:
-                rango_fecha_env = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_env")
+        str_lit.subheader(f"Enlaces de Asistencia - {regional_filtro}")
+        col_enlace_real = next((c for c in data.columns if "Enlace Asistencia" in str(c)), COL_ENLACE_ASIST) if not data.empty else COL_ENLACE_ASIST
+        
+        if not data.empty and col_enlace_real in data.columns:
+            df_enviados = data[data[col_enlace_real].astype(str).str.startswith("http")]
+            if not df_enviados.empty:
+                c_e1, c_e2 = str_lit.columns(2)
+                with c_e1:
+                    deps_env = ["Todas"] + sorted([d for d in df_enviados[COL_DEP].astype(str).unique() if d.strip()])
+                    dep_env_sel = str_lit.selectbox("Filtrar por Dependencia:", deps_env, key="dep_env")
+                with c_e2:
+                    rango_fecha_env = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_env")
+                
+                df_filtrado_env = df_enviados if dep_env_sel == "Todas" else df_enviados[df_enviados[COL_DEP] == dep_env_sel]
+                df_filtrado_env = filtrar_por_rango_fecha(df_filtrado_env, COL_FECHA, rango_fecha_env)
+                df_filtrado_env = _ordenar_df_por_fecha_asc(df_filtrado_env, COL_FECHA)
 
-            df_filtrado_env = data.copy()
-            col_enlace_real = next((c for c in df_filtrado_env.columns if "Enlace Asistencia" in str(c)), "Enlace Asistencia")
-            
-            if filtro_estado_env == "🟡 Pendientes" and col_enlace_real in df_filtrado_env.columns:
-                df_filtrado_env = df_filtrado_env[df_filtrado_env[col_enlace_real].astype(str).str.strip() == ""]
-            elif filtro_estado_env == "🟢 Enviadas" and col_enlace_real in df_filtrado_env.columns:
-                df_filtrado_env = df_filtrado_env[df_filtrado_env[col_enlace_real].astype(str).str.strip() != ""]
-
-            df_filtrado_env = filtrar_por_rango_fecha(df_filtrado_env, COL_FECHA, rango_fecha_env)
-
-            str_lit.dataframe(df_filtrado_env[[COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, col_enlace_real]], use_container_width=True)
-            opciones_env = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} - {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_env.iterrows()]
-            
-            if opciones_env:
-                elegido_env = str_lit.selectbox("Seleccionar servicio para enviar enlace", options=opciones_env, key="sel_env")
-                if elegido_env:
-                    id_sel_env = elegido_env.split(" | ")[0]
-                    row_data_env = data_total[data_total[COL_ID_SERV].astype(str) == id_sel_env].iloc[0]
-                    puede_mod_env = (str(row_data_env.get(COL_REGIONAL, "")).strip() == regional_admin)
-                    link_formulario_limpio = f"{URL_APPS_SCRIPT}?id_servicio={id_sel_env}"
-                    str_lit.markdown("---")
-                    str_lit.markdown("##### 📱 Enviar Planilla al Encargado del Evento")
-                    mensaje_wa = f"Hola, te envío el enlace para cargar la planilla de asistencia del servicio *{id_sel_env}* ({row_data_env.get(COL_TIPO_EV, '')}):\n\n{link_formulario_limpio}"
-                    url_wa_directo = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
-                    str_lit.markdown(f'<a href="{url_wa_directo}" target="_blank" style="text-decoration:none;"><button style="background-color: #25D366; color: white; border: none; padding: 12px 20px; font-size: 0.95rem; font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; margin-bottom: 10px;">📲 Enviar Formulario por WhatsApp</button></a>', unsafe_allow_html=True)
-                    with str_lit.expander("Ver enlace en texto"): str_lit.code(link_formulario_limpio, language="text")
-                    if puede_mod_env and str_lit.button("✅ Marcar Enlace como Enviado"):
-                        try:
-                            hoja_serv = abrir_hoja(HOJA_SERVICIOS)
-                            cell = hoja_serv.find(str(id_sel_env))
-                            if cell:
-                                cabecera = hoja_serv.row_values(1)
-                                col_index = next((idx + 1 for idx, val in enumerate(cabecera) if "Enlace Asistencia" in str(val)), -1)
-                                if col_index != -1:
-                                    hoja_serv.update_cell(cell.row, col_index, "🟢 Enviado")
-                                    str_lit.success("¡Enlace marcado como enviado!")
-                                    registrar_auditoria(nombre_efectivo, "Envío de Enlace", f"ID: {id_sel_env}")
-                                    str_lit.cache_data.clear(); str_lit.rerun()
-                                else: str_lit.error("No se encontró la columna 'Enlace Asistencia'.")
-                        except Exception as e: str_lit.error(f"Error: {e}")
+                str_lit.dataframe(df_filtrado_env[[COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, col_enlace_real]], use_container_width=True)
+                opciones_env = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} - {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_env.iterrows()]
+                sel_env = str_lit.selectbox("Seleccioná el evento para compartir:", options=opciones_env, key="sel_env")
+                if sel_env:
+                    id_sel_env = sel_env.split(" | ")[0].strip()
+                    row_env = df_filtrado_env[df_filtrado_env[COL_ID_SERV].astype(str).str.strip() == id_sel_env].iloc[0]
+                    link_asist = str(row_env.get(col_enlace_real, "")).strip()
+                    evento_nom = str(row_env.get(COL_TIPO_EV, "")).strip()
+                    fecha_ev = str(row_env.get(COL_FECHA, "")).strip()
+                    
+                    str_lit.code(link_asist, language="text")
+                    c_qr, c_wa = str_lit.columns([1, 2])
+                    with c_qr:
+                        qr_buf = generar_qr_bytes(link_asist)
+                        str_lit.image(qr_buf, caption="Escaneá con la cámara", width=160)
+                    with c_wa:
+                        mensaje_wa = f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n📌 *Evento:* {evento_nom}\n📅 *Fecha:* {fecha_ev}\n🆔 *ID:* {id_sel_env}\n\nPor favor, ingresá al siguiente enlace para registrar el presente de los efectivos asignados:\n👉 {link_asist}"
+                        url_wa = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
+                        str_lit.markdown(f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Enviar Link por WhatsApp</a>", unsafe_allow_html=True)
+            else: str_lit.info("Aún no se han generado enlaces de asistencia.")
+        else: str_lit.info("Aún no se han generado enlaces de asistencia.")
 
     elif seccion_adm == "📊 Asistencias":
         str_lit.subheader("Listado y Descarga de Asistencias")
         if not df_asist.empty and COL_ID_SERV in df_asist.columns and not data.empty:
-            df_agrupado = df_asist.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
-            df_resumen = pd.merge(df_agrupado, data, on=COL_ID_SERV, how="inner")
+            df_asist_norm = df_asist.copy()
+            df_asist_norm[COL_ID_SERV] = df_asist_norm[COL_ID_SERV].astype(str).str.strip()
+            df_agrupado = df_asist_norm.groupby(COL_ID_SERV).agg(Efectivos_Cargados=("DNI", "count")).reset_index()
+
+            data_norm = data.copy()
+            data_norm[COL_ID_SERV] = data_norm[COL_ID_SERV].astype(str).str.strip()
+            df_resumen = pd.merge(df_agrupado, data_norm, on=COL_ID_SERV, how="inner")
 
             if not df_resumen.empty:
-                if COL_ESTADO_ASIST not in df_resumen.columns: df_resumen[COL_ESTADO_ASIST] = ""
-                    
+                col_est_asist_real = next((c for c in df_resumen.columns if "Estado Asistencia" in str(c)), COL_ESTADO_ASIST)
+                if col_est_asist_real not in df_resumen.columns:
+                    df_resumen[col_est_asist_real] = ""
+
                 filtro_asist = str_lit.radio("Filtrar por estado:", ["Todas", "🟡 Pendientes", "🟢 Enviadas"], horizontal=True, key="filtro_asist")
+                est_series = df_resumen[col_est_asist_real].astype(str).str.strip()
+
                 if filtro_asist == "🟡 Pendientes":
-                    df_mostrar = df_resumen[~df_resumen[COL_ESTADO_ASIST].astype(str).str.contains("🟢", na=False)]
+                    df_mostrar = df_resumen[~est_series.str.startswith("🟢")]
                 elif filtro_asist == "🟢 Enviadas":
-                    df_mostrar = df_resumen[df_resumen[COL_ESTADO_ASIST].astype(str).str.contains("🟢", na=False)]
+                    df_mostrar = df_resumen[est_series.str.startswith("🟢")]
                 else:
                     df_mostrar = df_resumen
 
@@ -2825,8 +2508,11 @@ def vista_admin():
                 if busqueda_asist:
                     df_mostrar = df_mostrar[df_mostrar[COL_TIPO_EV].astype(str).str.contains(busqueda_asist, case=False, na=False)]
 
+                df_mostrar = _ordenar_df_por_fecha_asc(df_mostrar, COL_FECHA)
+
                 cols_a_mostrar = [COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, "Efectivos_Cargados"]
-                if COL_ESTADO_ASIST in df_mostrar.columns: cols_a_mostrar.append(COL_ESTADO_ASIST)
+                if col_est_asist_real in df_mostrar.columns:
+                    cols_a_mostrar.append(col_est_asist_real)
                 str_lit.dataframe(df_mostrar[cols_a_mostrar], use_container_width=True)
                 str_lit.markdown("---")
                 
@@ -2834,9 +2520,9 @@ def vista_admin():
                 evento_elegido = str_lit.selectbox("Seleccioná el evento:", options=opciones_eventos, key="sel_asist")
                 
                 if evento_elegido:
-                    id_sel_asist = evento_elegido.split(" | ")[0]
-                    df_filtrado_evento = df_asist[df_asist[COL_ID_SERV].astype(str) == id_sel_asist]
-                    row_serv_asist = df_resumen[df_resumen[COL_ID_SERV].astype(str) == id_sel_asist].iloc[0]
+                    id_sel_asist = evento_elegido.split(" | ")[0].strip()
+                    df_filtrado_evento = df_asist_norm[df_asist_norm[COL_ID_SERV] == id_sel_asist]
+                    row_serv_asist = df_resumen[df_resumen[COL_ID_SERV] == id_sel_asist].iloc[0]
                     puede_mod_asist = (str(row_serv_asist.get(COL_REGIONAL, "")).strip() == regional_admin)
                     
                     c_btn_pdf, c_btn_marcar = str_lit.columns(2)
@@ -2861,7 +2547,7 @@ def vista_admin():
 
                     if puede_mod_asist:
                         with c_btn_marcar:
-                            if not str(row_serv_asist.get(COL_ESTADO_ASIST, "")).startswith("🟢"):
+                            if not str(row_serv_asist.get(col_est_asist_real, "")).strip().startswith("🟢"):
                                 if str_lit.button("✅ Marcar Asistencia como Enviada"):
                                     with str_lit.spinner("Actualizando..."):
                                         res = _post_apps_script({"action": "marcar_asistencia_enviada", "id_servicio": id_sel_asist})
@@ -2877,75 +2563,114 @@ def vista_admin():
         else:
             str_lit.info("Aún no hay registros de asistencia.")
 
-    elif super_admin and seccion_adm == "💲 Tarifas":
-        str_lit.subheader("Configuración Centralizada de Tarifas y Combustible")
-        str_lit.caption("Los valores se almacenan en la hoja 'Config' y aplican de inmediato a las nuevas cargas.")
-        tarifas_act = cargar_parametros_tarifas()
-        with str_lit.form("form_tarifas_config"):
-            c_t1, c_t2, c_t3 = str_lit.columns(3)
-            with c_t1:
-                nuevo_jefe = str_lit.number_input("Valor Módulo Jefe ($ / 4h)", min_value=0.0, step=500.0, value=float(tarifas_act["precio_jefe"]), format="%.2f")
-            with c_t2:
-                nuevo_sub = str_lit.number_input("Valor Módulo Subalterno ($ / 4h)", min_value=0.0, step=500.0, value=float(tarifas_act["precio_sub"]), format="%.2f")
-            with c_t3:
-                nuevo_comb = str_lit.number_input("Valor Sugerido Infinia Diesel ($ / L)", min_value=0.0, step=10.0, value=float(tarifas_act["precio_combustible"]), format="%.2f")
-            guardar_t = str_lit.form_submit_button("💾 Guardar Tarifas")
-        if guardar_t:
-            if guardar_parametros_tarifas(nuevo_jefe, nuevo_sub, nuevo_comb):
-                registrar_auditoria(nombre_efectivo, "Actualización de Tarifas", f"Jefe: ${nuevo_jefe:,.2f} | Sub: ${nuevo_sub:,.2f} | Comb: ${nuevo_comb:,.2f}")
-                str_lit.success("✅ Tarifas actualizadas correctamente.")
-                str_lit.rerun()
-            else:
-                str_lit.error("No se pudieron guardar las tarifas en la hoja Config.")
+    elif seccion_adm == "⚙️ Config.":
+        str_lit.subheader("Configuración Operativa y Usuarios")
 
-    elif super_admin and seccion_adm == "📋 Auditoría":
-        str_lit.subheader("Registro de Auditoría del Sistema")
-        df_aud = cargar_auditoria_df()
-        if df_aud.empty:
-            str_lit.info("No hay registros en la hoja Auditoría todavía.")
+        str_lit.markdown("### 💰 Tarifas Vigentes de Servicios y Combustible")
+        if super_admin:
+            tarifas_curr = cargar_parametros_tarifas()
+            with str_lit.form("form_tarifas_config"):
+                ct1, ct2, ct3 = str_lit.columns(3)
+                with ct1:
+                    val_jefe = str_lit.number_input("Módulo Oficial Jefe ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_jefe"]), format="%.2f")
+                with ct2:
+                    val_sub = str_lit.number_input("Módulo Personal Subalterno ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_sub"]), format="%.2f")
+                with ct3:
+                    val_comb = str_lit.number_input("Infinia Diesel ($ / litro)", min_value=0.0, step=10.0, value=float(tarifas_curr["precio_combustible"]), format="%.2f")
+                if str_lit.form_submit_button("💾 Guardar Tarifas Actualizadas", use_container_width=True):
+                    if guardar_parametros_tarifas(val_jefe, val_sub, val_comb):
+                        str_lit.success("✅ Tarifas actualizadas y aplicadas en todo el sistema.")
+                        registrar_auditoria(nombre_efectivo, "Actualización de Tarifas", f"Jefe: ${val_jefe:,.2f} | Sub: ${val_sub:,.2f} | Comb: ${val_comb:,.2f}")
+                        str_lit.rerun()
+                    else:
+                        str_lit.error("No se pudieron guardar las tarifas en la pestaña Config.")
         else:
-            c_au1, c_au2 = str_lit.columns(2)
-            with c_au1:
-                filtro_usr = str_lit.text_input("🔍 Filtrar por Usuario:", key="aud_usr")
-            with c_au2:
-                filtro_acc = str_lit.text_input("🔍 Filtrar por Acción o Detalle:", key="aud_acc")
-            df_aud_v = df_aud.iloc[::-1].copy()
-            if filtro_usr and "Usuario" in df_aud_v.columns:
-                df_aud_v = df_aud_v[df_aud_v["Usuario"].astype(str).str.contains(filtro_usr, case=False, na=False)]
-            if filtro_acc:
-                mask_a = pd.Series(False, index=df_aud_v.index)
-                for col_a in ["Accion", "Detalle"]:
-                    if col_a in df_aud_v.columns:
-                        mask_a = mask_a | df_aud_v[col_a].astype(str).str.contains(filtro_acc, case=False, na=False)
-                df_aud_v = df_aud_v[mask_a]
-            str_lit.dataframe(df_aud_v, use_container_width=True)
+            tarifas_curr = cargar_parametros_tarifas()
+            str_lit.info(
+                f"Tarifas globales vigentes: **Jefe:** ${tarifas_curr['precio_jefe']:,.2f} | "
+                f"**Subalterno:** ${tarifas_curr['precio_sub']:,.2f} | **Infinia Diesel:** ${tarifas_curr['precio_combustible']:,.2f}/L"
+            )
 
-    elif super_admin and seccion_adm == "🧹 Mantenimiento":
-        str_lit.subheader("Depuración y Archivado Mensual")
-        str_lit.warning("⚠️ Esta acción moverá los registros actuales a una solapa histórica.")
-        periodo_inp = str_lit.text_input("Periodo del Histórico", value=datetime.date.today().strftime("%Y_%m"))
-        if str_lit.button("Ejecutar Limpieza Mensual"):
-            with str_lit.spinner("Depurando..."):
-                res = _post_apps_script({"action": "depurar_mes", "periodo": periodo_inp})
+        str_lit.markdown("---")
+        str_lit.markdown("### 👤 Alta de Usuarios y Reseteo de Claves")
+        with str_lit.form("form_usuario"):
+            c_u1, c_u2 = str_lit.columns(2)
+            with c_u1:
+                u_dni = str_lit.text_input("DNI (sin puntos)")
+                u_nom = str_lit.text_input("Jerarquía, Apellido y Nombre")
+            with c_u2:
+                if super_admin:
+                    u_reg = str_lit.selectbox("Regional", REGIONALES_VALIDAS, index=REGIONALES_VALIDAS.index("Regional Quinta"))
+                else:
+                    u_reg = regional_admin
+                    str_lit.text_input("Regional", value=regional_admin, disabled=True)
+                u_dep = str_lit.text_input("Dependencia")
+            u_rol = str_lit.selectbox("Rol", ["Colaborador", "Administrador", "Observador"])
+            if str_lit.form_submit_button("💾 Registrar / Actualizar"):
+                if u_dni and u_nom and u_dep:
+                    res = _post_apps_script({
+                        "action": "crear_usuario",
+                        "dni": u_dni.strip(),
+                        "nombre": u_nom.strip(),
+                        "regional": u_reg,
+                        "dependencia": u_dep.strip(),
+                        "rol": u_rol,
+                    })
+                    if res.get("status") == "success":
+                        str_lit.success("Usuario guardado.")
+                        registrar_auditoria(nombre_efectivo, "Alta/Edición Usuario", f"DNI: {u_dni} | {u_nom} | {u_reg} ({u_rol})")
+                        str_lit.cache_data.clear()
+                    else: str_lit.error(f"Error: {res.get('message')}")
+                else: str_lit.warning("Completá todos los campos.")
+                
+        with str_lit.form("form_reset"):
+            dni_reset = str_lit.text_input("DNI para blanquear contraseña")
+            if str_lit.form_submit_button("🔄 Blanquear"):
+                if dni_reset:
+                    res = _post_apps_script({"action": "resetear_password", "dni": dni_reset.strip()})
+                    if res.get("status") == "success":
+                        str_lit.success("Contraseña blanqueada.")
+                        registrar_auditoria(nombre_efectivo, "Blanqueo de Clave", f"DNI: {dni_reset}")
+                        str_lit.cache_data.clear()
+                    else: str_lit.error(f"Error: {res.get('message')}")
+                    
+        if super_admin:
+            str_lit.markdown("---")
+            str_lit.markdown("### 🛠️ Control Global de Mantenimiento")
+            mant = verificar_modo_mantenimiento()
+            if str_lit.button(f"{'🟢 DESACTIVAR' if mant else '🔴 ACTIVAR'} Mantenimiento"):
+                res = _post_apps_script({"action": "toggle_mantenimiento", "estado": "INACTIVO" if mant else "ACTIVO"})
                 if res.get("status") == "success":
-                    str_lit.success(f"Migrado a Historico_Asistencia_{periodo_inp}.")
-                    registrar_auditoria(nombre_efectivo, "Depuración", f"Periodo: {periodo_inp}")
-                    str_lit.cache_data.clear()
-                else: str_lit.error(f"Error: {res.get('message')}")
+                    registrar_auditoria(nombre_efectivo, "Modo Mantenimiento", f"Estado cambiado a {'INACTIVO' if mant else 'ACTIVO'}")
+                    str_lit.cache_data.clear(); str_lit.rerun()
+
+    elif seccion_adm == "🕵️ Auditoría" and super_admin:
+        str_lit.subheader("Registro de Auditoría del Sistema (Global)")
+        str_lit.caption("Historial de movimientos, aprobaciones y accesos en todas las Regionales.")
+        df_aud = cargar_auditoria_df()
+        if not df_aud.empty:
+            str_lit.dataframe(df_aud.iloc[::-1], use_container_width=True)
+        else:
+            str_lit.info("Aún no hay movimientos registrados en la auditoría.")
 
 # --- ENRUTADOR PRINCIPAL ---
-modo_mantenimiento_activo = verificar_modo_mantenimiento()
+def main():
+    mant = verificar_modo_mantenimiento()
+    if mant and not es_super_admin():
+        str_lit.warning("🛠️ **SISTEMA EN MANTENIMIENTO** - Vuelva a intentar en unos minutos.")
+        if str_lit.session_state.autenticado:
+            if str_lit.button("🚪 Salir"): cerrar_sesion_completa()
+        else:
+            with str_lit.expander("Acceso Técnico"): vista_login()
+        return
 
-if str_lit.session_state.get("cambio_clave_requerido", False):
-    pantalla_cambio_clave()
-elif not str_lit.session_state.autenticado:
-    login()
-elif modo_mantenimiento_activo and not es_super_admin():
-    str_lit.markdown("""<div style="text-align: center; padding: 4rem 2rem;"><h1>🛠️ Sitio en Mantenimiento</h1><p style="font-size: 1.2rem; color: #555;">Estamos mejorando el sistema. Por favor intente nuevamente en unos momentos.</p></div>""", unsafe_allow_html=True)
-    if str_lit.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
-elif str_lit.session_state.rol == "Administrador":
-    vista_admin()
-elif str_lit.session_state.rol in ("Observador", "Central"):
-    vista_observador()
-else:
-    vista_colaborador()
+    if not str_lit.session_state.autenticado: vista_login()
+    else:
+        if mant and es_super_admin(): str_lit.error("⚠️ MODO MANTENIMIENTO ACTIVO (Solo visible para Super Administrador)")
+        rol = str_lit.session_state.rol
+        if rol == "Colaborador": vista_colaborador()
+        elif rol == "Observador": vista_observador()
+        elif rol == "Administrador": vista_admin()
+        else: str_lit.error("Rol no reconocido.")
+
+if __name__ == "__main__": main()
