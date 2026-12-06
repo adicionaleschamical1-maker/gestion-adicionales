@@ -725,7 +725,7 @@ def _buscar_fila_por_id_o_base(df: pd.DataFrame, id_objetivo: str) -> pd.Series:
     if not hermanas.empty:
         return hermanas.sort_values(by=COL_ID_SERV).iloc[0]
     return df.iloc[0]
-    def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str = COL_FECHA) -> pd.DataFrame:
+def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str = COL_FECHA) -> pd.DataFrame:
     if df is None or df.empty or col_fecha not in df.columns:
         return df
     df_c = df.copy()
