@@ -1686,16 +1686,15 @@ def generar_reporte_html(
     qr_target = str(enlace_asistencia or "").strip() or f"POLICIA_LA_RIOJA|{regional_ev}|{id_servicio}|{fecha_ev}|{tipo_evento}"
     qr_src = _qr_base64_html(qr_target)
 
-    def armar_tabla(sub_df):
+   def armar_tabla(sub_df):
         filas = ""
         for idx, (_, r) in enumerate(sub_df.iterrows(), 1):
             jer_v = r.get(col_jer, "") if col_jer else ""
             nom_v = r.get(col_nom, "") if col_nom else ""
             dni_v = r.get(col_dni, "") if col_dni else ""
-            hora_v = r.get("Hora_Firma", "-")
             firma_src = _resolver_src_firma(r.get(col_firma, "")) if col_firma else ""
             if firma_src:
-                celda_firma = f"<img src='{firma_src}' alt='Firma' style='max-height: 44px; max-width: 135px; object-fit: contain; display: block; margin: 0 auto;' />"
+                celda_firma = f"<img src='{firma_src}' alt='Firma' style='max-height: 44px; max-width: 150px; object-fit: contain; display: block; margin: 0 auto;' />"
             else:
                 celda_firma = "<span style='color: #94a3b8; font-size: 11px;'>Sin firma digital</span>"
 
@@ -1705,10 +1704,23 @@ def generar_reporte_html(
                 <td>{jer_v}</td>
                 <td><b>{nom_v}</b></td>
                 <td style="text-align: center;">{dni_v}</td>
-                <td style="text-align: center; color: #1e7e34; font-weight: bold;">{hora_v} hs</td>
                 <td style="text-align: center; padding: 4px 6px; background: #ffffff;">{celda_firma}</td>
             </tr>
             """
+        return f"""
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 36px; text-align: center;">N°</th>
+                    <th style="width: 140px;">Jerarquía</th>
+                    <th>Apellido y Nombre</th>
+                    <th style="width: 95px; text-align: center;">DNI</th>
+                    <th style="width: 165px; text-align: center;">Firma Digital</th>
+                </tr>
+            </thead>
+            <tbody>{filas}</tbody>
+        </table>
+        """
         return f"""
         <table>
             <thead>
