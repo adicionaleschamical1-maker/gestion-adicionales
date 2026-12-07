@@ -1714,7 +1714,6 @@ def generar_reporte_html(
             <div style="font-size: 10px; font-weight: bold; color: #002060; margin-top: 3px;">VERIFICACIÓN QR</div>
         </div>
         """
-
     html = f"""
     <!DOCTYPE html>
     <html lang="es">
