@@ -579,6 +579,16 @@ def limpiar_texto_archivo(texto):
     texto = re.sub(r'[^a-zA-Z0-9\s]', '', texto)
     return " ".join(texto.split()).strip()
 
+def nombre_archivo_contratacion_pdf(row: pd.Series) -> str:
+    ev_limpio = limpiar_texto_archivo(row.get(COL_TIPO_EV, "Servicio")).replace(" ", "_")
+    fec_raw = str(row.get(COL_FECHA, "")).strip()
+    try:
+        p = fec_raw.split("/")
+        fec_corta = f"{p[0]}{p[1]}{p[2][-2:]}"
+    except Exception:
+        fec_corta = datetime.date.today().strftime("%d%m%y")
+    return f"Contratacion_Servicio_Adicional_{ev_limpio}_{fec_corta}.pdf"
+
 def _codigo_regional(regional: str) -> str:
     reg = str(regional).strip().lower()
     if "primera" in reg: return "R1"
@@ -685,6 +695,7 @@ def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str = COL_FECHA) -> p
 
 def _formatear_hora_rango(h_ini: datetime.time, h_fin: datetime.time) -> str:
     return f"{h_ini.strftime('%H:%M')} a {h_fin.strftime('%H:%M')} hs"
+
 def _render_dias_y_recursos_evento(
     counter,
     cant_dias: int,
@@ -964,47 +975,87 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         s = unicodedata.normalize("NFKD", str(t)).encode("latin-1", "ignore").decode("latin-1")
         return " ".join(s.split()).strip()
 
-    pdf = FPDF(); pdf.add_page()
-    pdf.set_fill_color(0, 32, 96); pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 13)
-    pdf.cell(0, 10, "POLICIA DE LA PROVINCIA DE LA RIOJA", ln=True, align="center", fill=True)
-    pdf.set_font("helvetica", "B", 10)
-    subtitulo_pdf = f"{_limpiar_pdf_indiv(row_base.get(COL_REGIONAL, 'REGIONAL')).upper()} - COMPROBANTE DE SERVICIO ADICIONAL"
+    def _etiqueta_modulo_pdf(mod_val):
+        m = int(_parsear_monto(mod_val, 1))
+        if m >= 3:
+            return "Triple (12h)"
+        elif m == 2:
+            return "Doble (8h)"
+        return "Simple (4h)"
+
+    pdf = FPDF()
+    pdf.add_page()
+
+    # Banda azul superior institucional
+    pdf.set_fill_color(0, 32, 96)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("helvetica", "B", 11)
+    reg_titulo = _limpiar_pdf_indiv(row_base.get(COL_REGIONAL, "REGIONAL QUINTA")).upper()
+    pdf.cell(0, 14, f"POLICIA DE LA PROVINCIA DE LA RIOJA - {reg_titulo}", ln=True, align="C", fill=True)
+
+    pdf.ln(4)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("helvetica", "B", 14)
+    pdf.cell(0, 7, "INFORME DE SERVICIO ADICIONAL", ln=True, align="C")
+
+    pdf.set_font("helvetica", "I", 9.5)
+    pdf.set_text_color(80, 80, 80)
+    sub_id = f"ID de Solicitud: {_limpiar_pdf_indiv(id_base)}"
     if es_multidia:
-        subtitulo_pdf += f" ({len(filas_evento)} DIAS)"
-    pdf.cell(0, 7, subtitulo_pdf, ln=True, align="center", fill=True); pdf.ln(5)
+        sub_id += f" ({len(filas_evento)} Jornadas)"
+    pdf.cell(0, 5, sub_id, ln=True, align="C")
+    pdf.set_text_color(0, 0, 0)
+    pdf.ln(3)
 
     def seccion_titulo(t):
-        pdf.ln(3); pdf.set_fill_color(0, 32, 96); pdf.set_text_color(255, 255, 255); pdf.set_font("helvetica", "B", 10)
-        pdf.cell(0, 7, f"  {_limpiar_pdf_indiv(t)}", ln=True, fill=True); pdf.set_text_color(0, 0, 0)
+        pdf.ln(3)
+        pdf.set_fill_color(0, 32, 96)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("helvetica", "B", 9.5)
+        pdf.cell(0, 6.5, f"  {_limpiar_pdf_indiv(t)}", ln=True, fill=True)
+        pdf.set_text_color(0, 0, 0)
 
     def fila_tabla(k1, v1, k2="", v2=""):
-        pdf.set_fill_color(240, 244, 248); pdf.set_font("helvetica", "B", 9)
+        pdf.set_fill_color(240, 244, 248)
+        pdf.set_font("helvetica", "B", 8.5)
         if k2:
-            pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k1)}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9); pdf.cell(50, 6, f" {_limpiar_pdf_indiv(v1)[:28]}", 1, 0, 'L')
-            pdf.set_font("helvetica", "B", 9); pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k2)}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9); pdf.cell(50, 6, f" {_limpiar_pdf_indiv(v2)[:28]}", 1, 1, 'L')
+            pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k1)}", 1, 0, "L", True)
+            pdf.set_font("helvetica", "", 8.5)
+            pdf.cell(50, 6, f" {_limpiar_pdf_indiv(v1)[:30]}", 1, 0, "L")
+            pdf.set_font("helvetica", "B", 8.5)
+            pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k2)}", 1, 0, "L", True)
+            pdf.set_font("helvetica", "", 8.5)
+            pdf.cell(50, 6, f" {_limpiar_pdf_indiv(v2)[:30]}", 1, 1, "L")
         else:
-            pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k1)}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9); pdf.cell(145, 6, f" {_limpiar_pdf_indiv(v1)}", 1, 1, 'L')
+            pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k1)}", 1, 0, "L", True)
+            pdf.set_font("helvetica", "", 8.5)
+            pdf.cell(145, 6, f" {_limpiar_pdf_indiv(v1)}", 1, 1, "L")
 
     def fila_completa(k, v):
-        pdf.set_fill_color(240, 244, 248); pdf.set_font("helvetica", "B", 9)
-        pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k)}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9)
-        pdf.multi_cell(145, 6, f" {_limpiar_pdf_indiv(v)}", 1, 'L')
+        pdf.set_fill_color(240, 244, 248)
+        pdf.set_font("helvetica", "B", 8.5)
+        pdf.cell(45, 6, f" {_limpiar_pdf_indiv(k)}", 1, 0, "L", True)
+        pdf.set_font("helvetica", "", 8.5)
+        pdf.cell(145, 6, f" {_limpiar_pdf_indiv(v)[:92]}", 1, 1, "L")
 
-    seccion_titulo("1. IDENTIFICACION Y ESTADO DEL EXPEDIENTE")
-    fila_tabla("ID Servicio", id_base, "Estado Central", row_base.get(COL_ESTADO_CENTRAL, ''))
-    fila_tabla("Regional", row_base.get(COL_REGIONAL, ''), "Dependencia", row_base.get(COL_DEP, ''))
+    # 1. DATOS GENERALES DEL EVENTO
+    seccion_titulo("1. DATOS GENERALES DEL EVENTO")
+    fechas_unidas = " y ".join(dict.fromkeys([str(r.get(COL_FECHA, "")).strip() for r in filas_evento if str(r.get(COL_FECHA, "")).strip()]))
+    horarios_unidos = " / ".join(dict.fromkeys([str(r.get(COL_HORARIO, "")).replace(" hs", "").strip() for r in filas_evento if str(r.get(COL_HORARIO, "")).strip()]))
+    tipos_unidos = " / ".join(dict.fromkeys([str(r.get(COL_TIPO_EV, "")).strip() for r in filas_evento if str(r.get(COL_TIPO_EV, "")).strip()]))
 
-    seccion_titulo("2. DETALLES DEL EVENTO Y PERSONAL SOLICITADO")
-    if es_multidia:
-        fechas_unidas = " y ".join([str(r.get(COL_FECHA, '')).strip() for r in filas_evento])
-        tipos_unidos = " / ".join(dict.fromkeys([str(r.get(COL_TIPO_EV, '')).strip() for r in filas_evento]))
-        fila_completa("Tipo de Evento", tipos_unidos)
-        fila_completa("Fechas del Evento", fechas_unidas)
-    else:
-        fila_tabla("Tipo de Evento", row_base.get(COL_TIPO_EV, ''), "Fecha Evento", row_base.get(COL_FECHA, ''))
-        fila_tabla("Horario", row_base.get(COL_HORARIO, ''), "Duracion", f"{row_base.get('Horas', '')} hs ({row_base.get('Modulos', '')} mod.)")
-    fila_completa("Predio / Lugar", str(row_base.get(COL_UBI, '')))
-    fila_completa("Organizador", f"{row_base.get(COL_ORGANIZADOR, '')} (CUIL: {row_base.get('CUIL Organizador', '')})")
+    fila_tabla("Regional", row_base.get(COL_REGIONAL, ""), "Dependencia", row_base.get(COL_DEP, ""))
+    fila_tabla("Fecha(s)", fechas_unidas, "Horario(s)", horarios_unidos)
+    fila_completa("Tipo de Evento", tipos_unidos)
+    fila_completa("Ubicacion / Predio", str(row_base.get(COL_UBI, "")))
+    fila_completa("Organizador", str(row_base.get(COL_ORGANIZADOR, "")))
+
+    obs_texto = str(row_base.get(COL_OBS, "")).strip()
+    if obs_texto:
+        fila_completa("Observaciones", obs_texto)
+
+    # 2. RECURSOS HUMANOS (MÓDULOS ASIGNADOS)
+    seccion_titulo("2. RECURSOS HUMANOS (MODULOS ASIGNADOS)")
 
     total_adic_evento = 0.0
     total_comb_evento = 0.0
@@ -1018,35 +1069,47 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         adic_d, comb_d, _ = _montos_reales_fila(r_dia)
         total_adic_evento += adic_d
         total_comb_evento += comb_d
-        j_d = int(_parsear_monto(r_dia.get('Cant Jefes', 0), 0))
-        s_d = int(_parsear_monto(r_dia.get('Cant Subalternos', 0), 0))
-        mov_d = int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
-        km_d = _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
-        lit_d = _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
+
+        j_d = int(_parsear_monto(r_dia.get("Cant Jefes", 0), 0))
+        s_d = int(_parsear_monto(r_dia.get("Cant Subalternos", 0), 0))
+        mov_d = int(_parsear_monto(r_dia.get("Cant Moviles", 0), 0))
+        km_d = _parsear_monto(r_dia.get("Km Movil", 0), 0.0)
+        lit_d = _parsear_monto(r_dia.get("Litros Combustible", 0), 0.0)
+        mod_d = int(_parsear_monto(r_dia.get("Modulos", 1), 1))
+
         total_jefes_ev += j_d
         total_subs_ev += s_d
         total_moviles_ev += mov_d
         total_km_ev += km_d
         total_litros_ev += lit_d
 
-        if es_multidia:
-            fila_tabla(
-                f"Dia {idx_dia} ({r_dia.get(COL_FECHA, '')})",
-                f"{r_dia.get(COL_HORARIO, '')}",
-                f"Efectivos ({j_d} J / {s_d} S)",
-                f"${adic_d:,.2f}",
-            )
+        id_dia_str = str(r_dia.get(COL_ID_SERV, id_base)).strip()
+        fec_d = str(r_dia.get(COL_FECHA, "")).strip()
+        hor_d = str(r_dia.get(COL_HORARIO, "")).replace(" hs", "").strip()
 
-    if es_multidia:
-        fila_tabla("Total Efectivos", f"{total_jefes_ev} Jefes / {total_subs_ev} Subalt.", "Subtotal Adicionales", f"${total_adic_evento:,.2f}")
-    else:
-        fila_tabla("Cant. Jefes", f"{total_jefes_ev}", "Cant. Subalternos", f"{total_subs_ev}")
-        fila_tabla("Subtotal Adicionales", f"${total_adic_evento:,.2f}", "Total Efectivos", f"{total_jefes_ev + total_subs_ev}")
+        pdf.set_fill_color(230, 236, 245)
+        pdf.set_font("helvetica", "B", 8.5)
+        encabezado_dia = f" DIA {idx_dia}: {_limpiar_pdf_indiv(fec_d)} ({_limpiar_pdf_indiv(hor_d)}) - {_limpiar_pdf_indiv(id_dia_str)} | Adicionales: ${adic_d:,.2f}"
+        pdf.cell(190, 6, encabezado_dia, 1, 1, "L", True)
 
-    obs_texto = str(row_base.get(COL_OBS, '')).strip()
-    if obs_texto:
-        fila_completa("Observaciones", obs_texto)
+        pdf.set_fill_color(240, 244, 248)
+        pdf.cell(95, 6, " Modulo (Orden Mayor a Menor)", 1, 0, "L", True)
+        pdf.cell(47.5, 6, " Jefes", 1, 0, "L", True)
+        pdf.cell(47.5, 6, " Subalternos", 1, 1, "L", True)
 
+        pdf.set_font("helvetica", "", 8.5)
+        pdf.cell(95, 6, f" {_etiqueta_modulo_pdf(mod_d)}", 1, 0, "L")
+        pdf.cell(47.5, 6, f" {j_d}", 1, 0, "L")
+        pdf.cell(47.5, 6, f" {s_d}", 1, 1, "L")
+
+    fila_tabla(
+        "Total Efectivos",
+        f"{total_jefes_ev + total_subs_ev} ({total_jefes_ev} J / {total_subs_ev} S)",
+        "Subtotal Adicionales",
+        f"${total_adic_evento:,.2f}",
+    )
+
+    # 3. RECURSOS LOGÍSTICOS (SOLO SI HAY MÓVILES O COMBUSTIBLE ASIGNADOS)
     tiene_logistica = (total_moviles_ev > 0 or total_comb_evento > 0)
     num_sec = 3
 
@@ -1056,9 +1119,9 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         if es_multidia:
             for idx_dia, r_dia in enumerate(filas_evento, start=1):
                 _, comb_d, _ = _montos_reales_fila(r_dia)
-                mov_d = int(_parsear_monto(r_dia.get('Cant Moviles', 0), 0))
-                km_d = _parsear_monto(r_dia.get('Km Movil', 0), 0.0)
-                lit_d = _parsear_monto(r_dia.get('Litros Combustible', 0), 0.0)
+                mov_d = int(_parsear_monto(r_dia.get("Cant Moviles", 0), 0))
+                km_d = _parsear_monto(r_dia.get("Km Movil", 0), 0.0)
+                lit_d = _parsear_monto(r_dia.get("Litros Combustible", 0), 0.0)
                 if mov_d > 0 or comb_d > 0:
                     fila_tabla(
                         f"Dia {idx_dia} ({r_dia.get(COL_FECHA, '')})",
@@ -1071,32 +1134,42 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
             fila_tabla("Moviles Asignados", f"{total_moviles_ev}", "Recorrido (ida y vuelta)", f"{total_km_ev:.1f} km")
             fila_tabla("Consumo (1L / 5km)", f"{total_litros_ev:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
 
+    # MONTO TOTAL
     pdf.ln(2)
-    pdf.set_font("helvetica", "B", 10); pdf.set_fill_color(232, 245, 233)
+    pdf.set_font("helvetica", "B", 9.5)
+    pdf.set_fill_color(232, 245, 233)
     lbl_total_pdf = " MONTO TOTAL UNIFICADO" if tiene_logistica else " MONTO TOTAL DEL SERVICIO"
-    pdf.cell(65, 7, lbl_total_pdf, 1, 0, 'L', True)
-    pdf.cell(125, 7, f" ${(total_adic_evento + total_comb_evento):,.2f}", 1, 1, 'L', True)
+    pdf.cell(65, 7, lbl_total_pdf, 1, 0, "L", True)
+    pdf.cell(125, 7, f" ${(total_adic_evento + total_comb_evento):,.2f}", 1, 1, "L", True)
 
+    # DATOS DE FACTURACIÓN Y PAGO
     seccion_titulo(f"{num_sec}. DATOS DE FACTURACION Y PAGO")
     num_sec += 1
-    fila_completa("Pagado por", str(row_base.get('Pagador', '')))
-    fila_completa("CUIL / CUIT Facturacion", str(row_base.get('CUIL Pagador', '')))
+    fila_completa("Pagado por", str(row_base.get("Pagador", "")))
+    fila_completa("CUIL / CUIT Facturacion", str(row_base.get("CUIL Pagador", "")))
 
+    # DOCUMENTACIÓN ADJUNTA (GOOGLE DRIVE)
     seccion_titulo(f"{num_sec}. DOCUMENTACION ADJUNTA (GOOGLE DRIVE)")
     col_hab = next((c for c in row_base.index if "Enlace Habilitación" in str(c)), "Enlace Habilitación")
     col_comp = next((c for c in row_base.index if "Enlace Comprobante" in str(c)), "Enlace Comprobante")
     col_cont = next((c for c in row_base.index if "Enlace Contrato" in str(c)), "Enlace Contrato")
 
-    url_hab = str(row_base.get(col_hab, "")); url_comp = str(row_base.get(col_comp, "")); url_cont = str(row_base.get(col_cont, ""))
+    url_hab = str(row_base.get(col_hab, "")).strip()
+    url_comp = str(row_base.get(col_comp, "")).strip()
+    url_cont = str(row_base.get(col_cont, "")).strip()
 
     def link_pdf(etiqueta, url):
-        pdf.set_fill_color(240, 244, 248); pdf.set_font("helvetica", "B", 9)
-        pdf.cell(45, 6, f" {_limpiar_pdf_indiv(etiqueta)}", 1, 0, 'L', True); pdf.set_font("helvetica", "", 9)
+        pdf.set_fill_color(240, 244, 248)
+        pdf.set_font("helvetica", "B", 8.5)
+        pdf.cell(45, 6, f" {_limpiar_pdf_indiv(etiqueta)}", 1, 0, "L", True)
+        pdf.set_font("helvetica", "", 8.5)
         if url.startswith("http"):
-            pdf.set_text_color(0, 102, 204); pdf.cell(145, 6, " [ Ver Documento ]", 1, 1, 'L', link=url)
+            pdf.set_text_color(0, 102, 204)
+            pdf.cell(145, 6, " [ Ver Documento ]", 1, 1, "L", link=url)
             pdf.set_text_color(0, 0, 0)
         else:
-            pdf.set_text_color(120, 120, 120); pdf.cell(145, 6, " No adjuntado", 1, 1, 'L')
+            pdf.set_text_color(120, 120, 120)
+            pdf.cell(145, 6, " No adjuntado", 1, 1, "L")
             pdf.set_text_color(0, 0, 0)
 
     link_pdf("Habilitacion Municipal", url_hab)
@@ -1104,32 +1177,47 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     link_pdf("Contrato", url_cont)
 
     def incrustar_imagen(titulo, url):
-        if not url or not str(url).startswith("http"): return
+        if not url or not str(url).startswith("http"):
+            return
         img_data = descargar_imagen_drive(url)
-        if not img_data: return
+        if not img_data:
+            return
         try:
             img = Image.open(img_data)
-            if img.mode in ("RGBA", "P"): img = img.convert("RGB")
-            pdf.add_page(); pdf.set_font("helvetica", "B", 12); pdf.set_text_color(0, 32, 96)
-            pdf.cell(0, 10, f"ANEXO: {_limpiar_pdf_indiv(titulo).upper()}", ln=True, align="center"); pdf.ln(5)
-            ancho_max = 190; ancho_img, alto_img = img.size; proporcion = alto_img / ancho_img
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+            pdf.add_page()
+            pdf.set_font("helvetica", "B", 12)
+            pdf.set_text_color(0, 32, 96)
+            pdf.cell(0, 10, f"ANEXO: {_limpiar_pdf_indiv(titulo).upper()}", ln=True, align="center")
+            pdf.ln(5)
+            ancho_max = 190
+            ancho_img, alto_img = img.size
+            proporcion = alto_img / ancho_img
             alto_render = ancho_max * proporcion
-            if alto_render > 250: alto_render = 250; ancho_max = alto_render / proporcion
+            if alto_render > 250:
+                alto_render = 250
+                ancho_max = alto_render / proporcion
             x = (210 - ancho_max) / 2
-            tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg"); img.save(tmp_img.name, format="JPEG")
-            pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render); os.unlink(tmp_img.name)
+            tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+            img.save(tmp_img.name, format="JPEG")
+            pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render)
+            os.unlink(tmp_img.name)
         except Exception as e:
             logger.error(f"Error incrustando imagen: {e}")
-            pdf.set_font("helvetica", "I", 10); pdf.cell(0, 10, " [ No se pudo incrustar la imagen ] ", ln=True, align="center")
+            pdf.set_font("helvetica", "I", 10)
+            pdf.cell(0, 10, " [ No se pudo incrustar la imagen ] ", ln=True, align="center")
 
-    if url_comp.startswith("http"): incrustar_imagen("Comprobante de Pago", url_comp)
-    if url_hab.startswith("http"): incrustar_imagen("Habilitacion Municipal", url_hab)
-    if url_cont.startswith("http"): incrustar_imagen("Contrato", url_cont)
+    if url_comp.startswith("http"):
+        incrustar_imagen("Comprobante de Pago", url_comp)
+    if url_hab.startswith("http"):
+        incrustar_imagen("Habilitacion Municipal", url_hab)
+    if url_cont.startswith("http"):
+        incrustar_imagen("Contrato", url_cont)
 
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-
 # --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
 def _texto_pdf_seguro(texto) -> str:
     if texto is None:
@@ -1433,6 +1521,7 @@ def generar_pdf_consolidado(
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
+
 def _bloque_consolidado_ui(
     df_filtrado: pd.DataFrame,
     df_asist: pd.DataFrame,
@@ -1982,7 +2071,7 @@ def vista_colaborador():
                     row = _buscar_fila_por_id_o_base(mis, id_solo)
                     ruta_pdf = generar_pdf_servicio(row, df_todos=mis)
                     with open(ruta_pdf, "rb") as f:
-                        str_lit.download_button("⬇️ Guardar PDF", data=f.read(), file_name=f"Expediente_{id_solo}.pdf", mime="application/pdf")
+                        str_lit.download_button("⬇️ Guardar PDF", data=f.read(), file_name=nombre_archivo_contratacion_pdf(row), mime="application/pdf")
                     os.unlink(ruta_pdf)
         else:
             str_lit.info("No hay servicios cargados para esta dependencia.")
@@ -2092,7 +2181,7 @@ def vista_observador():
                     row = _buscar_fila_por_id_o_base(df_filtrado, id_solo)
                     ruta_pdf = generar_pdf_servicio(row, df_todos=df_filtrado)
                     with open(ruta_pdf, "rb") as f:
-                        str_lit.download_button("⬇️ Descargar PDF", data=f.read(), file_name=f"Expediente_{id_solo}.pdf", mime="application/pdf")
+                        str_lit.download_button("⬇️ Descargar PDF", data=f.read(), file_name=nombre_archivo_contratacion_pdf(row), mime="application/pdf")
                     os.unlink(ruta_pdf)
         else:
             str_lit.info("No hay registros disponibles.")
@@ -2270,7 +2359,7 @@ def vista_admin():
                     if str_lit.button("📥 PDF"):
                         ruta_pdf = generar_pdf_servicio(row_sel, df_todos=df_filtrado)
                         with open(ruta_pdf, "rb") as f:
-                            str_lit.download_button("⬇️ Bajar PDF", data=f.read(), file_name=f"Expediente_{id_solo}.pdf", mime="application/pdf")
+                            str_lit.download_button("⬇️ Bajar PDF", data=f.read(), file_name=nombre_archivo_contratacion_pdf(row_sel), mime="application/pdf")
                         os.unlink(ruta_pdf)
                 if puede_gestionar:
                     with c_b2:
