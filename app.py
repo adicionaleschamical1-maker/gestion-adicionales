@@ -285,10 +285,11 @@ def guardar_parametros_tarifas(precio_jefe: float, precio_sub: float, precio_com
 # --- CARGAS DE DATOS ---
 @str_lit.cache_data(ttl=5, show_spinner=False)
 def cargar_servicios_df() -> pd.DataFrame:
-    try: 
+    try:
         hoja = abrir_hoja(HOJA_SERVICIOS)
         datos = hoja.get_all_values()
-        if not datos: return pd.DataFrame()
+        if not datos:
+            return pd.DataFrame()
         cabecera = datos[0]
         nuevas_cabeceras = []
         vistos = {}
@@ -304,13 +305,17 @@ def cargar_servicios_df() -> pd.DataFrame:
         if COL_REGIONAL not in df.columns:
             df[COL_REGIONAL] = ""
         return df
-    except Exception as e: 
-        logger.error(f"Error servicios: {e}"); return pd.DataFrame()
+    except Exception as e:
+        logger.error(f"Error servicios: {e}")
+        return pd.DataFrame()
 
 @str_lit.cache_data(ttl=60, show_spinner=False)
 def cargar_usuarios_df() -> pd.DataFrame:
-    try: return pd.DataFrame(abrir_hoja(HOJA_USUARIOS).get_all_records())
-    except Exception as e: logger.error(f"Error usuarios: {e}"); return pd.DataFrame()
+    try:
+        return pd.DataFrame(abrir_hoja(HOJA_USUARIOS).get_all_records())
+    except Exception as e:
+        logger.error(f"Error usuarios: {e}")
+        return pd.DataFrame()
 
 @str_lit.cache_data(ttl=5, show_spinner=False)
 def cargar_asistencia_digital_df() -> pd.DataFrame:
@@ -333,24 +338,31 @@ def verificar_modo_mantenimiento() -> bool:
             if str(row.get("clave", "")).strip() == "modo_mantenimiento":
                 return str(row.get("valor", "")).strip().upper() == "ACTIVO"
         return False
-    except Exception: return False
+    except Exception:
+        return False
 
 # --- MEMORIA DE ORGANIZADORES, PAGADORES Y PREDIOS ---
 @str_lit.cache_data(ttl=10, show_spinner=False)
 def cargar_organizadores_df() -> pd.DataFrame:
-    try: 
+    try:
         df = pd.DataFrame(abrir_hoja("Organizadores", ["dni", "nombre", "cuil"]).get_all_records())
-        if not df.empty: df.columns = [str(c).strip().lower() for c in df.columns]
+        if not df.empty:
+            df.columns = [str(c).strip().lower() for c in df.columns]
         return df
-    except Exception as e: logger.error(f"Error organizadores: {e}"); return pd.DataFrame()
+    except Exception as e:
+        logger.error(f"Error organizadores: {e}")
+        return pd.DataFrame()
 
 @str_lit.cache_data(ttl=10, show_spinner=False)
 def cargar_pagadores_df() -> pd.DataFrame:
-    try: 
+    try:
         df = pd.DataFrame(abrir_hoja("Pagadores", ["dni", "nombre", "cuil"]).get_all_records())
-        if not df.empty: df.columns = [str(c).strip().lower() for c in df.columns]
+        if not df.empty:
+            df.columns = [str(c).strip().lower() for c in df.columns]
         return df
-    except Exception as e: logger.error(f"Error pagadores: {e}"); return pd.DataFrame()
+    except Exception as e:
+        logger.error(f"Error pagadores: {e}")
+        return pd.DataFrame()
 
 @str_lit.cache_data(ttl=15, show_spinner=False)
 def cargar_predios_df() -> pd.DataFrame:
@@ -429,7 +441,8 @@ def cerrar_sesion_completa():
 
 def boton_refrescar():
     if str_lit.sidebar.button("🔄 Actualizar Datos"):
-        str_lit.cache_data.clear(); str_lit.rerun()
+        str_lit.cache_data.clear()
+        str_lit.rerun()
 
 # --- ESTADO DE SESIÓN ---
 _defaults = {
@@ -442,7 +455,8 @@ _defaults = {
     "cambio_clave_requerido": False,
     "form_counter": 0,
 }
-for k, v in _defaults.items(): str_lit.session_state.setdefault(k, v)
+for k, v in _defaults.items():
+    str_lit.session_state.setdefault(k, v)
 _intentar_restaurar_sesion()
 
 # --- COMPRESIÓN AUTOMÁTICA DE ARCHIVOS / FOTOS ---
@@ -490,12 +504,14 @@ def es_super_admin() -> bool:
         )
     )
 
-def validar_cuil(valor: str) -> bool: return bool(re.fullmatch(r"\d{11}", str(valor).strip()))
+def validar_cuil(valor: str) -> bool:
+    return bool(re.fullmatch(r"\d{11}", str(valor).strip()))
 
 def calcular_monto_y_modulos(hora_inicio: datetime.time, hora_fin: datetime.time):
     dt_ini = datetime.datetime.combine(datetime.date.today(), hora_inicio)
     dt_fin = datetime.datetime.combine(datetime.date.today(), hora_fin)
-    if dt_fin <= dt_ini: dt_fin += datetime.timedelta(days=1)
+    if dt_fin <= dt_ini:
+        dt_fin += datetime.timedelta(days=1)
     horas = (dt_fin - dt_ini).total_seconds() / 3600.0
     return horas, max(1, min(MAX_MODULOS_PERMITIDOS, math.ceil(horas / HORAS_POR_MODULO)))
 
@@ -573,15 +589,20 @@ def existe_servicio_duplicado(df_existente: pd.DataFrame, dependencia: str, fech
 def obtener_saludo(nombre_completo: str) -> str:
     hora_actual = datetime.datetime.now().hour
     nombre_str = str(nombre_completo).strip() if nombre_completo else "Efectivo"
-    if 6 <= hora_actual < 13: return f"🌅 Buen día, {nombre_str}"
-    elif 13 <= hora_actual < 20: return f"☀️ Buenas tardes, {nombre_str}"
-    else: return f"🌙 Buenas noches, {nombre_str}"
+    if 6 <= hora_actual < 13:
+        return f"🌅 Buen día, {nombre_str}"
+    elif 13 <= hora_actual < 20:
+        return f"☀️ Buenas tardes, {nombre_str}"
+    else:
+        return f"🌙 Buenas noches, {nombre_str}"
 
 def _post_apps_script(payload: dict) -> dict:
     try:
         r = requests.post(URL_APPS_SCRIPT, json=payload, timeout=TIMEOUT_HTTP)
-        r.raise_for_status(); return r.json()
-    except Exception as e: return {"status": "error", "message": str(e)}
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
 
 def limpiar_texto_archivo(texto):
     texto = unicodedata.normalize('NFKD', str(texto)).encode('ASCII', 'ignore').decode('utf-8')
@@ -623,9 +644,12 @@ def generar_id_corto(regional, dependencia, fecha_str, df_existente):
         if coincidencias:
             numeros = []
             for c in coincidencias:
-                try: numeros.append(int(c.split("-")[-1].split("_")[0]))
-                except: pass
-            if numeros: correlativo = max(numeros) + 1
+                try:
+                    numeros.append(int(c.split("-")[-1].split("_")[0]))
+                except:
+                    pass
+            if numeros:
+                correlativo = max(numeros) + 1
     return f"{base_id}-{correlativo:02d}"
 
 def _parsear_fechas_columna(serie_fechas: pd.Series) -> pd.Series:
@@ -931,9 +955,11 @@ def _construir_resumen_preview_evento(
     )
 
 def descargar_imagen_drive(url: str):
-    if not url or not str(url).startswith("http"): return None
+    if not url or not str(url).startswith("http"):
+        return None
     match = re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', str(url))
-    if not match: return None
+    if not match:
+        return None
     file_id = match.group(1)
     try:
         _, drive_service = conectar_google()
@@ -1713,7 +1739,6 @@ def generar_reporte_html(
     df_simples = df[df["_cat_mod"] == "SIMPLE"]
     df_otros = df[df["_cat_mod"] == "OTRO"]
 
-    # QR adaptado para liquidación vía Apps Script (?action=liquidar_qr&id_servicio=...)
     qr_target = generar_url_liquidacion_qr(id_servicio) or str(enlace_asistencia or "").strip()
     qr_src = _qr_base64_html(qr_target)
 
@@ -1852,45 +1877,75 @@ def generar_reporte_html(
     html += "</div></body></html>"
     return html
 
-# --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE ---
+# --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE (POR DNI Y NOMBRE) ---
 def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
     str_lit.markdown(f"**{titulo}**")
-    opciones = ["➕ Cargar nuevo / Escribir manual"]
-    mapa_datos = {}
-    
-    if not df_memoria.empty and "nombre" in df_memoria.columns and "cuil" in df_memoria.columns:
+
+    registros = []
+    if not df_memoria.empty:
         for _, r in df_memoria.iterrows():
-            nom = str(r.get("nombre", "")).strip()
-            cuil_val = str(r.get("cuil", "")).strip()
-            if nom:
-                etiqueta = f"{nom} (CUIL: {cuil_val})"
-                opciones.append(etiqueta)
-                mapa_datos[etiqueta] = (nom, cuil_val)
-                
-    seleccion = str_lit.selectbox(
-        f"Buscar en historial ({titulo})",
-        options=opciones,
-        key=f"sel_{prefijo}_{counter}",
-        label_visibility="collapsed"
-    )
-    
-    nom_default, cuil_default = mapa_datos.get(seleccion, ("", ""))
-    
-    c1, c2 = str_lit.columns(2)
+            dni_val = re.sub(r"\D", "", str(r.get("dni", ""))).strip()
+            nom_val = str(r.get("nombre", "")).strip()
+            cuil_val = re.sub(r"\D", "", str(r.get("cuil", ""))).strip()
+            if dni_val or nom_val or cuil_val:
+                registros.append({"dni": dni_val, "nombre": nom_val, "cuil": cuil_val})
+
+    c_busq, c_sel = str_lit.columns([1, 1.6])
+    with c_busq:
+        dni_buscado = str_lit.text_input(
+            f"Buscar por DNI ({prefijo})",
+            placeholder="Escribí el DNI...",
+            max_chars=11,
+            key=f"busq_dni_{prefijo}_{counter}",
+        )
+    with c_sel:
+        opciones = ["➕ Cargar nuevo / Escribir manual"]
+        mapa_etiqueta = {}
+        for item in registros:
+            etq = f"DNI {item['dni'] or 'S/D'} — {item['nombre']} (CUIL: {item['cuil'] or 'S/D'})"
+            if etq not in mapa_etiqueta:
+                opciones.append(etq)
+                mapa_etiqueta[etq] = item
+
+        dni_limpio = re.sub(r"\D", "", dni_buscado).strip()
+        idx_def = 0
+        if dni_limpio:
+            for idx_op, etq in enumerate(opciones[1:], start=1):
+                if mapa_etiqueta[etq]["dni"].startswith(dni_limpio):
+                    idx_def = idx_op
+                    break
+
+        seleccion = str_lit.selectbox(
+            f"Coincidencias en base ({titulo})",
+            options=opciones,
+            index=idx_def,
+            key=f"sel_{prefijo}_{counter}",
+        )
+
+    datos_sel = mapa_etiqueta.get(seleccion, {"dni": dni_limpio, "nombre": "", "cuil": ""})
+
+    c1, c2, c3 = str_lit.columns([1, 1.5, 1.2])
     with c1:
-        nombre_final = str_lit.text_input(
-            f"Nombre y Apellido ({prefijo})", 
-            value=nom_default, 
-            key=f"in_nom_{prefijo}_{seleccion}_{counter}"
+        dni_final = str_lit.text_input(
+            f"DNI ({prefijo})",
+            value=datos_sel["dni"],
+            max_chars=11,
+            key=f"in_dni_{prefijo}_{seleccion}_{counter}",
         )
     with c2:
-        cuil_final = str_lit.text_input(
-            f"CUIL / CUIT 11 dígitos ({prefijo})", 
-            value=cuil_default, 
-            max_chars=11, 
-            key=f"in_cuil_{prefijo}_{seleccion}_{counter}"
+        nombre_final = str_lit.text_input(
+            f"Nombre y Apellido ({prefijo})",
+            value=datos_sel["nombre"],
+            key=f"in_nom_{prefijo}_{seleccion}_{counter}",
         )
-    return nombre_final, cuil_final
+    with c3:
+        cuil_final = str_lit.text_input(
+            f"CUIL / CUIT 11 dígitos ({prefijo})",
+            value=datos_sel["cuil"],
+            max_chars=11,
+            key=f"in_cuil_{prefijo}_{seleccion}_{counter}",
+        )
+    return nombre_final, cuil_final, dni_final
 
 # --- GESTIÓN DE ACCESO ---
 def _obtener_clave_usuario(fila_usuario: pd.Series) -> str:
@@ -1920,7 +1975,8 @@ def vista_login():
                 n1 = str_lit.text_input("Nueva Contraseña (mín. 4 caracteres)", type="password")
                 n2 = str_lit.text_input("Confirmar Contraseña", type="password")
                 if str_lit.form_submit_button("💾 Guardar Contraseña e Ingresar", use_container_width=True):
-                    if len(n1) < 4 or n1 != n2: str_lit.error("Las contraseñas no coinciden o son muy cortas.")
+                    if len(n1) < 4 or n1 != n2:
+                        str_lit.error("Las contraseñas no coinciden o son muy cortas.")
                     else:
                         with str_lit.spinner("Actualizando..."):
                             res = _post_apps_script({"action": "cambiar_password", "dni": str_lit.session_state.usuario_dni, "nueva_password": n1})
@@ -1929,34 +1985,41 @@ def vista_login():
                                 str_lit.session_state.autenticado = True
                                 str_lit.query_params["sid"] = f"{str_lit.session_state.usuario_dni}:{_generar_token_sesion(str_lit.session_state.usuario_dni)}"
                                 registrar_auditoria(str_lit.session_state.nombre_apellido, "Cambio de Clave", "Primer ingreso exitoso")
-                                str_lit.cache_data.clear(); str_lit.rerun()
-                            else: str_lit.error(f"Error: {res.get('message')}")
+                                str_lit.cache_data.clear()
+                                str_lit.rerun()
+                            else:
+                                str_lit.error(f"Error: {res.get('message')}")
             return
 
         with str_lit.form("form_login"):
             dni = str_lit.text_input("N° de DNI (sin puntos)")
             pwd = str_lit.text_input("Contraseña", type="password")
             if str_lit.form_submit_button("Ingresar al Sistema", use_container_width=True):
-                if not dni.strip(): str_lit.warning("Ingrese su DNI."); return
+                if not dni.strip():
+                    str_lit.warning("Ingrese su DNI.")
+                    return
                 with str_lit.spinner("Verificando credenciales..."):
                     data = cargar_usuarios_df()
-                    if data.empty: str_lit.error("No se pudo conectar con la base de datos."); return
+                    if data.empty:
+                        str_lit.error("No se pudo conectar con la base de datos.")
+                        return
                     data.columns = [str(c).strip().lower() for c in data.columns]
                     user = data[data["dni"].astype(str).str.strip() == dni.strip()]
-                    if user.empty: str_lit.error("DNI no registrado.")
+                    if user.empty:
+                        str_lit.error("DNI no registrado.")
                     else:
                         u = user.iloc[0]
                         rol_raw = str(u.get("rol", "")).strip()
                         rol_norm = "Colaborador" if rol_raw.lower() in ("colabrador", "colaborador") else rol_raw
                         col_nombre = next((c for c in u.index if "nombre" in str(c).lower()), data.columns[1])
                         nombre_real = str(u.get(col_nombre, f"DNI: {dni}")).strip()
-                        
+
                         str_lit.session_state.usuario_dni = dni.strip()
                         str_lit.session_state.regional = str(u.get("regional", "")).strip()
                         str_lit.session_state.dependencia = str(u.get("dependencia", "")).strip()
                         str_lit.session_state.rol = rol_norm
                         str_lit.session_state.nombre_apellido = nombre_real
-                        
+
                         clave_guardada = _obtener_clave_usuario(u)
                         if not clave_guardada:
                             str_lit.session_state.cambio_clave_requerido = True
@@ -1979,15 +2042,32 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
     tarifas_act = cargar_parametros_tarifas()
     counter = str_lit.session_state.form_counter
 
-    cant_dias = int(
-        str_lit.radio(
-            "Duración del evento (cantidad de días):",
-            options=[1, 2],
-            format_func=lambda d: "1 día" if d == 1 else "2 días (ej. Sábado y Domingo)",
-            horizontal=True,
-            key=f"cant_dias_{counter}",
+    c_dur, c_fec_ini = str_lit.columns([1.4, 1])
+    with c_dur:
+        cant_dias = int(
+            str_lit.radio(
+                "Duración del evento (cantidad de días):",
+                options=[1, 2],
+                format_func=lambda d: "1 día" if d == 1 else "2 días (ej. Sábado y Domingo)",
+                horizontal=True,
+                key=f"cant_dias_{counter}",
+            )
         )
-    )
+    with c_fec_ini:
+        fecha_base_cal = str_lit.date_input(
+            "📅 Fecha del Evento (Calendario)",
+            value=datetime.date.today(),
+            format="DD/MM/YYYY",
+            key=f"fecha_base_cal_{counter}",
+        )
+
+    key_fec_sync_1 = f"carga_fecha_sync_1_{counter}"
+    if str_lit.session_state.get(key_fec_sync_1) != fecha_base_cal:
+        str_lit.session_state[f"carga_fecha_1_{counter}"] = fecha_base_cal
+        str_lit.session_state[key_fec_sync_1] = fecha_base_cal
+        if cant_dias > 1:
+            str_lit.session_state[f"carga_fecha_2_{counter}"] = fecha_base_cal + datetime.timedelta(days=1)
+
     if cant_dias > 1:
         str_lit.info("📅 Evento de 2 días: cada jornada tendrá su propio horario, efectivos y asignación de móviles, consolidándose en un único comprobante.")
 
@@ -2025,9 +2105,9 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                 str_lit.caption(f"📍 Predio frecuente seleccionado (distancia habitual ida y vuelta: **{km_sugerido_predio:.1f} km**)")
 
     str_lit.markdown("---")
-    org, cuil_org = render_autocompletado_persona("org", "👤 Datos del Organizador del Evento *", df_org, counter)
+    org, cuil_org, _ = render_autocompletado_persona("org", "👤 Datos del Organizador del Evento *", df_org, counter)
     str_lit.markdown("---")
-    pag, cuil_pag = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago *", df_pag, counter)
+    pag, cuil_pag, _ = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago *", df_pag, counter)
     str_lit.markdown("---")
 
     resumen_dias_calc = _render_dias_y_recursos_evento(
@@ -2191,7 +2271,8 @@ def vista_colaborador():
     str_lit.sidebar.markdown(f"**{obtener_saludo(nombre_efectivo)}**")
     str_lit.sidebar.info(f"📍 **Dependencia:** {dep}\n\n🏢 **Regional:** {reg}\n\n👤 **Rol:** Colaborador")
     boton_refrescar()
-    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"):
+        cerrar_sesion_completa()
 
     seccion_col = str_lit.radio(
         "Módulo Colaborador:",
@@ -2275,7 +2356,8 @@ def vista_observador():
     str_lit.sidebar.markdown(f"**{obtener_saludo(nombre_efectivo)}**")
     str_lit.sidebar.info(f"👁️ **Rol:** Observador\n\n🏢 **Ámbito:** {'Todas las Regionales' if ve_todas else reg_usuario}")
     boton_refrescar()
-    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"):
+        cerrar_sesion_completa()
 
     seccion_obs = str_lit.radio(
         "Módulo Observador:",
@@ -2404,7 +2486,8 @@ def vista_admin():
         f"{'👑 **Super Administrador (Global)**' if super_admin else '🔒 **Administrador Regional**'}"
     )
     boton_refrescar()
-    if str_lit.sidebar.button("🚪 Cerrar Sesión"): cerrar_sesion_completa()
+    if str_lit.sidebar.button("🚪 Cerrar Sesión"):
+        cerrar_sesion_completa()
     
     data_raw = cargar_servicios_df()
     df_asist = cargar_asistencia_digital_df()
@@ -2462,8 +2545,10 @@ def vista_admin():
                 estado_sel = str_lit.selectbox("Filtrar por Estado:", ["Todos", "🟡 Pendiente", "🟢 Aprobado", "🔴 Rechazado"])
             
             df_filtrado = data.copy()
-            if dep_sel != "Todas": df_filtrado = df_filtrado[df_filtrado[COL_DEP] == dep_sel]
-            if estado_sel != "Todos": df_filtrado = df_filtrado[df_filtrado[COL_ESTADO_CENTRAL].astype(str).str.contains(estado_sel.split()[1], na=False)]
+            if dep_sel != "Todas":
+                df_filtrado = df_filtrado[df_filtrado[COL_DEP] == dep_sel]
+            if estado_sel != "Todos":
+                df_filtrado = df_filtrado[df_filtrado[COL_ESTADO_CENTRAL].astype(str).str.contains(estado_sel.split()[1], na=False)]
 
             rango_fecha_exp = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_adm_exp")
             df_filtrado = filtrar_por_rango_fecha(df_filtrado, COL_FECHA, rango_fecha_exp)
@@ -2495,14 +2580,20 @@ def vista_admin():
                 
                 c_doc1, c_doc2, c_doc3 = str_lit.columns(3)
                 with c_doc1:
-                    if url_h.startswith("http"): str_lit.markdown(f"[📄 Ver Habilitación]({url_h})")
-                    else: str_lit.caption("Sin Habilitación")
+                    if url_h.startswith("http"):
+                        str_lit.markdown(f"[📄 Ver Habilitación]({url_h})")
+                    else:
+                        str_lit.caption("Sin Habilitación")
                 with c_doc2:
-                    if url_c.startswith("http"): str_lit.markdown(f"[💳 Ver Comprobante]({url_c})")
-                    else: str_lit.caption("Sin Comprobante")
+                    if url_c.startswith("http"):
+                        str_lit.markdown(f"[💳 Ver Comprobante]({url_c})")
+                    else:
+                        str_lit.caption("Sin Comprobante")
                 with c_doc3:
-                    if url_t.startswith("http"): str_lit.markdown(f"[📝 Ver Contrato]({url_t})")
-                    else: str_lit.caption("Sin Contrato")
+                    if url_t.startswith("http"):
+                        str_lit.markdown(f"[📝 Ver Contrato]({url_t})")
+                    else:
+                        str_lit.caption("Sin Contrato")
 
                 c_b1, c_b2, c_b3 = str_lit.columns(3)
                 with c_b1:
@@ -2519,8 +2610,10 @@ def vista_admin():
                                 if res.get("status") == "success":
                                     str_lit.success("¡Aprobado!")
                                     registrar_auditoria(nombre_efectivo, "Aprobación de Servicio", f"ID: {id_solo} ({reg_del_expediente})")
-                                    str_lit.cache_data.clear(); str_lit.rerun()
-                                else: str_lit.error(f"Error: {res.get('message')}")
+                                    str_lit.cache_data.clear()
+                                    str_lit.rerun()
+                                else:
+                                    str_lit.error(f"Error: {res.get('message')}")
                     with c_b3:
                         if str_lit.button("🔴 Rechazar"):
                             with str_lit.spinner("Rechazando..."):
@@ -2528,8 +2621,10 @@ def vista_admin():
                                 if res.get("status") == "success":
                                     str_lit.warning("Rechazado.")
                                     registrar_auditoria(nombre_efectivo, "Rechazo de Servicio", f"ID: {id_solo} ({reg_del_expediente})")
-                                    str_lit.cache_data.clear(); str_lit.rerun()
-                                else: str_lit.error(f"Error: {res.get('message')}")
+                                    str_lit.cache_data.clear()
+                                    str_lit.rerun()
+                                else:
+                                    str_lit.error(f"Error: {res.get('message')}")
 
                 if puede_gestionar:
                     with str_lit.expander("✏️ Modificar Datos / Montos / Archivos", expanded=False):
@@ -2548,15 +2643,21 @@ def vista_admin():
                             
                             str_lit.markdown("**💰 Edición de Efectivos, Móviles y Montos**")
                             c_em1, c_em2, c_em3 = str_lit.columns(3)
-                            with c_em1: e_jefes = str_lit.number_input("Cant. Jefes", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Jefes", 0), 0)))
-                            with c_em2: e_subs = str_lit.number_input("Cant. Subalternos", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Subalternos", 0), 0)))
-                            with c_em3: e_moviles = str_lit.number_input("Cant. Móviles", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Moviles", 0), 0)))
+                            with c_em1:
+                                e_jefes = str_lit.number_input("Cant. Jefes", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Jefes", 0), 0)))
+                            with c_em2:
+                                e_subs = str_lit.number_input("Cant. Subalternos", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Subalternos", 0), 0)))
+                            with c_em3:
+                                e_moviles = str_lit.number_input("Cant. Móviles", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Moviles", 0), 0)))
 
                             desg_actual = _obtener_desglose_economico(row_sel)
                             c_em4, c_em5, c_em6 = str_lit.columns(3)
-                            with c_em4: e_km = str_lit.number_input("Km Ida y Vuelta", min_value=0.0, value=_parsear_monto(row_sel.get("Km Movil", 0), 0.0), format="%.1f")
-                            with c_em5: e_monto_adic = str_lit.number_input("Monto Adicionales ($)", min_value=0.0, value=desg_actual["adicionales"], format="%.2f")
-                            with c_em6: e_monto_comb = str_lit.number_input("Monto Combustible ($)", min_value=0.0, value=desg_actual["combustible"], format="%.2f")
+                            with c_em4:
+                                e_km = str_lit.number_input("Km Ida y Vuelta", min_value=0.0, value=_parsear_monto(row_sel.get("Km Movil", 0), 0.0), format="%.1f")
+                            with c_em5:
+                                e_monto_adic = str_lit.number_input("Monto Adicionales ($)", min_value=0.0, value=desg_actual["adicionales"], format="%.2f")
+                            with c_em6:
+                                e_monto_comb = str_lit.number_input("Monto Combustible ($)", min_value=0.0, value=desg_actual["combustible"], format="%.2f")
 
                             e_monto_total_calc = e_monto_adic + e_monto_comb
                             e_litros_calc = round(e_moviles * (e_km / 5.0), 2)
@@ -2609,8 +2710,10 @@ def vista_admin():
                                     if res_ed.get("status") == "success":
                                         str_lit.success("Actualizado.")
                                         registrar_auditoria(nombre_efectivo, "Edición de Servicio", f"ID: {id_solo} | Nuevo Total: ${e_monto_total_calc:,.2f}")
-                                        str_lit.cache_data.clear(); str_lit.rerun()
-                                    else: str_lit.error(f"Error: {res_ed.get('message')}")
+                                        str_lit.cache_data.clear()
+                                        str_lit.rerun()
+                                    else:
+                                        str_lit.error(f"Error: {res_ed.get('message')}")
         else:
             str_lit.info("No hay expedientes para esta Regional.")
 
@@ -2655,8 +2758,10 @@ def vista_admin():
                         mensaje_wa = f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n📌 *Evento:* {evento_nom}\n📅 *Fecha:* {fecha_ev}\n🆔 *ID:* {id_sel_env}\n\nPor favor, ingresá al siguiente enlace para registrar el presente de los efectivos asignados:\n👉 {link_asist}"
                         url_wa = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
                         str_lit.markdown(f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Enviar Link por WhatsApp</a>", unsafe_allow_html=True)
-            else: str_lit.info("Aún no se han generado enlaces de asistencia.")
-        else: str_lit.info("Aún no se han generado enlaces de asistencia.")
+            else:
+                str_lit.info("Aún no se han generado enlaces de asistencia.")
+        else:
+            str_lit.info("Aún no se han generado enlaces de asistencia.")
 
     elif seccion_adm == "📊 Asistencias":
         str_lit.subheader("Listado y Descarga de Asistencias")
@@ -2747,8 +2852,10 @@ def vista_admin():
                                         if res.get("status") == "success":
                                             str_lit.success("Planilla marcada como enviada.")
                                             registrar_auditoria(nombre_efectivo, "Envío de Asistencia", f"ID: {id_sel_asist}")
-                                            str_lit.cache_data.clear(); str_lit.rerun()
-                                        else: str_lit.error(f"Error: {res.get('message')}")
+                                            str_lit.cache_data.clear()
+                                            str_lit.rerun()
+                                        else:
+                                            str_lit.error(f"Error: {res.get('message')}")
                             else:
                                 str_lit.success("Esta planilla ya fue marcada como enviada.")
             else:
@@ -2813,8 +2920,10 @@ def vista_admin():
                         str_lit.success("Usuario guardado.")
                         registrar_auditoria(nombre_efectivo, "Alta/Edición Usuario", f"DNI: {u_dni} | {u_nom} | {u_reg} ({u_rol})")
                         str_lit.cache_data.clear()
-                    else: str_lit.error(f"Error: {res.get('message')}")
-                else: str_lit.warning("Completá todos los campos.")
+                    else:
+                        str_lit.error(f"Error: {res.get('message')}")
+                else:
+                    str_lit.warning("Completá todos los campos.")
                 
         with str_lit.form("form_reset"):
             dni_reset = str_lit.text_input("DNI para blanquear contraseña")
@@ -2825,7 +2934,8 @@ def vista_admin():
                         str_lit.success("Contraseña blanqueada.")
                         registrar_auditoria(nombre_efectivo, "Blanqueo de Clave", f"DNI: {dni_reset}")
                         str_lit.cache_data.clear()
-                    else: str_lit.error(f"Error: {res.get('message')}")
+                    else:
+                        str_lit.error(f"Error: {res.get('message')}")
                     
         if super_admin:
             str_lit.markdown("---")
@@ -2835,7 +2945,8 @@ def vista_admin():
                 res = _post_apps_script({"action": "toggle_mantenimiento", "estado": "INACTIVO" if mant else "ACTIVO"})
                 if res.get("status") == "success":
                     registrar_auditoria(nombre_efectivo, "Modo Mantenimiento", f"Estado cambiado a {'INACTIVO' if mant else 'ACTIVO'}")
-                    str_lit.cache_data.clear(); str_lit.rerun()
+                    str_lit.cache_data.clear()
+                    str_lit.rerun()
 
     elif seccion_adm == "🕵️ Auditoría" and super_admin:
         str_lit.subheader("Registro de Auditoría del Sistema (Global)")
@@ -2852,18 +2963,27 @@ def main():
     if mant and not es_super_admin():
         str_lit.warning("🛠️ **SISTEMA EN MANTENIMIENTO** - Vuelva a intentar en unos minutos.")
         if str_lit.session_state.autenticado:
-            if str_lit.button("🚪 Salir"): cerrar_sesion_completa()
+            if str_lit.button("🚪 Salir"):
+                cerrar_sesion_completa()
         else:
-            with str_lit.expander("Acceso Técnico"): vista_login()
+            with str_lit.expander("Acceso Técnico"):
+                vista_login()
         return
 
-    if not str_lit.session_state.autenticado: vista_login()
+    if not str_lit.session_state.autenticado:
+        vista_login()
     else:
-        if mant and es_super_admin(): str_lit.error("⚠️ MODO MANTENIMIENTO ACTIVO (Solo visible para Super Administrador)")
+        if mant and es_super_admin():
+            str_lit.error("⚠️ MODO MANTENIMIENTO ACTIVO (Solo visible para Super Administrador)")
         rol = str_lit.session_state.rol
-        if rol == "Colaborador": vista_colaborador()
-        elif rol == "Observador": vista_observador()
-        elif rol == "Administrador": vista_admin()
-        else: str_lit.error("Rol no reconocido.")
+        if rol == "Colaborador":
+            vista_colaborador()
+        elif rol == "Observador":
+            vista_observador()
+        elif rol == "Administrador":
+            vista_admin()
+        else:
+            str_lit.error("Rol no reconocido.")
 
-if __name__ == "__main__": main()
+if __name__ == "__main__":
+    main()
