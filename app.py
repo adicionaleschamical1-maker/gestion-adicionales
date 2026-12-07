@@ -1604,29 +1604,55 @@ def _bloque_consolidado_ui(
 # --- GENERADOR DE REPORTE DE ASISTENCIA WEB (HTML) ---
 def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horario_ev, predio_ev, regional_ev) -> str:
     df = df_asist_ev.copy()
-    
-    def extraer_hora(marca):
-        partes = str(marca).split(" ")
-        return partes[1][:5] if len(partes) > 1 else str(marca)
-        
-    df["Hora_Firma"] = df["Marca_Temporal"].apply(extraer_hora)
-    df["Turno_Norm"] = df["Turno_Modulo"].astype(str).str.strip().str.upper()
 
-    df_triples = df[df["Turno_Norm"].str.contains("TRIPLE")]
-    df_dobles = df[df["Turno_Norm"].str.contains("DOBLE")]
-    df_simples = df[df["Turno_Norm"].str.contains("SIMPLE")]
-    df_otros = df[~df["Turno_Norm"].str.contains("TRIPLE|DOBLE|SIMPLE")]
+    def _buscar_col(df_target, candidatos):
+        mapa = {str(c).strip().lower().replace("_", " "): c for c in df_target.columns}
+        for cand in candidatos:
+            clave = cand.strip().lower().replace("_", " ")
+            if clave in mapa:
+                return mapa[clave]
+        for cand in candidatos:
+            clave = cand.strip().lower().replace("_", " ")
+            for k_norm, col_real in mapa.items():
+                if clave in k_norm:
+                    return col_real
+        return None
+
+    col_marca = _buscar_col(df, ["Marca_Temporal", "Marca temporal", "Fecha Hora", "Timestamp", "Hora"])
+    col_turno = _buscar_col(df, ["Turno_Modulo", "Turno Modulo", "Turno", "Modulo", "Módulo"])
+    col_jer = _buscar_col(df, ["Jerarquia", "Jerarquía", "Grado"])
+    col_nom = _buscar_col(df, ["Apellido_Nombre", "Apellido y Nombre", "Nombre", "Efectivo"])
+    col_dni = _buscar_col(df, ["DNI", "Documento"])
+
+    def extraer_hora(marca):
+        txt = str(marca or "").strip()
+        if not txt:
+            return "-"
+        partes = txt.split(" ")
+        return partes[1][:5] if len(partes) > 1 else txt[:5]
+
+    df["Hora_Firma"] = df[col_marca].apply(extraer_hora) if col_marca else "-"
+    df["Turno_Norm"] = df[col_turno].astype(str).str.strip().str.upper() if col_turno else ""
+
+    df_triples = df[df["Turno_Norm"].str.contains("TRIPLE", na=False)]
+    df_dobles = df[df["Turno_Norm"].str.contains("DOBLE", na=False)]
+    df_simples = df[df["Turno_Norm"].str.contains("SIMPLE", na=False)]
+    df_otros = df[~df["Turno_Norm"].str.contains("TRIPLE|DOBLE|SIMPLE", na=False)]
 
     def armar_tabla(sub_df):
         filas = ""
         for idx, (_, r) in enumerate(sub_df.iterrows(), 1):
+            jer_v = r.get(col_jer, "") if col_jer else ""
+            nom_v = r.get(col_nom, "") if col_nom else ""
+            dni_v = r.get(col_dni, "") if col_dni else ""
+            hora_v = r.get("Hora_Firma", "-")
             filas += f"""
             <tr>
                 <td style="text-align: center; font-weight: bold;">{idx}</td>
-                <td>{r.get('Jerarquia', '')}</td>
-                <td><b>{r.get('Apellido_Nombre', '')}</b></td>
-                <td style="text-align: center;">{r.get('DNI', '')}</td>
-                <td style="text-align: center; color: #1e7e34; font-weight: bold;">{r.get('Hora_Firma', '')} hs</td>
+                <td>{jer_v}</td>
+                <td><b>{nom_v}</b></td>
+                <td style="text-align: center;">{dni_v}</td>
+                <td style="text-align: center; color: #1e7e34; font-weight: bold;">{hora_v} hs</td>
             </tr>
             """
         return f"""
