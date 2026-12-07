@@ -1957,7 +1957,7 @@ def vista_login():
                         str_lit.session_state.rol = rol_norm
                         str_lit.session_state.nombre_apellido = nombre_real
                         
-                       clave_guardada = _obtener_clave_usuario(u)
+                        clave_guardada = _obtener_clave_usuario(u)
                         if not clave_guardada:
                             str_lit.session_state.cambio_clave_requerido = True
                             str_lit.rerun()
