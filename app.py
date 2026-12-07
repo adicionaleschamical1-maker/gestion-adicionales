@@ -727,7 +727,7 @@ def _ordenar_df_por_fecha_asc(df: pd.DataFrame, col_fecha: str = COL_FECHA) -> p
     return df_c.drop(columns=["_fecha_sort"]).reset_index(drop=True)
 
 def _formatear_hora_rango(h_ini: datetime.time, h_fin: datetime.time) -> str:
-    return f"{h_ini.strftime('%H:%M')} a {h_fin.strftime('%H:%M')} hs"
+    return f"{h_ini.strftime('%H:%M')} a {h_fin.strftime('%H:%M')}"
 
 def _render_dias_y_recursos_evento(
     counter,
@@ -1922,29 +1922,29 @@ def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
             key=f"sel_{prefijo}_{counter}",
         )
 
-    datos_sel = mapa_etiqueta.get(seleccion, {"dni": dni_limpio, "nombre": "", "cuil": ""})
+    key_last_sel = f"last_sel_{prefijo}_{counter}"
+    k_dni = f"in_dni_{prefijo}_{counter}"
+    k_nom = f"in_nom_{prefijo}_{counter}"
+    k_cuil = f"in_cuil_{prefijo}_{counter}"
+
+    if str_lit.session_state.get(key_last_sel) != seleccion:
+        str_lit.session_state[key_last_sel] = seleccion
+        if seleccion in mapa_etiqueta:
+            datos_sel = mapa_etiqueta[seleccion]
+            str_lit.session_state[k_dni] = datos_sel["dni"]
+            str_lit.session_state[k_nom] = datos_sel["nombre"]
+            str_lit.session_state[k_cuil] = datos_sel["cuil"]
+        elif not str_lit.session_state.get(k_dni) and dni_limpio:
+            str_lit.session_state[k_dni] = dni_limpio
 
     c1, c2, c3 = str_lit.columns([1, 1.5, 1.2])
     with c1:
-        dni_final = str_lit.text_input(
-            f"DNI ({prefijo})",
-            value=datos_sel["dni"],
-            max_chars=11,
-            key=f"in_dni_{prefijo}_{seleccion}_{counter}",
-        )
+        dni_final = str_lit.text_input(f"DNI ({prefijo})", max_chars=11, key=k_dni)
     with c2:
-        nombre_final = str_lit.text_input(
-            f"Nombre y Apellido ({prefijo})",
-            value=datos_sel["nombre"],
-            key=f"in_nom_{prefijo}_{seleccion}_{counter}",
-        )
+        nombre_final = str_lit.text_input(f"Nombre y Apellido ({prefijo})", key=k_nom)
     with c3:
-        cuil_final = str_lit.text_input(
-            f"CUIL / CUIT 11 dígitos ({prefijo})",
-            value=datos_sel["cuil"],
-            max_chars=11,
-            key=f"in_cuil_{prefijo}_{seleccion}_{counter}",
-        )
+        cuil_final = str_lit.text_input(f"CUIL / CUIT 11 dígitos ({prefijo})", max_chars=11, key=k_cuil)
+
     return nombre_final, cuil_final, dni_final
 
 # --- GESTIÓN DE ACCESO ---
@@ -2212,6 +2212,7 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                     "organizador": org.strip(),
                     "cuil_organizador": cuil_org.strip(),
                     "predio": predio.strip(),
+                    "ubicacion_predio": predio.strip(),
                     "horario": d["horario_str"],
                     "horas": d["horas"],
                     "modulos": d["modulos"],
@@ -2683,6 +2684,7 @@ def vista_admin():
                                         "id_servicio": id_solo,
                                         "tipo_evento": e_tipo,
                                         "predio": e_pred,
+                                        "ubicacion_predio": e_pred,
                                         "fecha_evento": e_fec,
                                         "horario": e_hor,
                                         "organizador": e_org,
