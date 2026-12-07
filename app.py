@@ -1602,7 +1602,46 @@ def _bloque_consolidado_ui(
             )
 
 # --- GENERADOR DE REPORTE DE ASISTENCIA WEB (HTML) ---
-def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horario_ev, predio_ev, regional_ev) -> str:
+def _qr_base64_html(texto_qr: str) -> str:
+    if not texto_qr:
+        return ""
+    try:
+        buf = generar_qr_bytes(texto_qr)
+        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
+    except Exception as e:
+        logger.error(f"Error generando QR HTML: {e}")
+        return ""
+
+def _resolver_src_firma(valor_firma) -> str:
+    val = str(valor_firma or "").strip()
+    if not val:
+        return ""
+    if val.startswith("data:image"):
+        return val
+    if val.startswith("http"):
+        match = re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', val)
+        if match:
+            file_id = match.group(1)
+            img_bytes = descargar_imagen_drive(val)
+            if img_bytes:
+                return "data:image/png;base64," + base64.b64encode(img_bytes.getvalue()).decode("utf-8")
+            return f"https://drive.google.com/thumbnail?id={file_id}&sz=w300"
+        return val
+    if len(val) > 80 and re.fullmatch(r'[A-Za-z0-9+/=\s]+', val):
+        limpio = "".join(val.split())
+        return f"data:image/png;base64,{limpio}"
+    return ""
+
+def generar_reporte_html(
+    df_asist_ev,
+    id_servicio,
+    tipo_evento,
+    fecha_ev,
+    horario_ev,
+    predio_ev,
+    regional_ev,
+    enlace_asistencia: str = "",
+) -> str:
     df = df_asist_ev.copy()
 
     def _buscar_col(df_target, candidatos):
@@ -1623,6 +1662,7 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
     col_jer = _buscar_col(df, ["Jerarquia", "Jerarquía", "Grado"])
     col_nom = _buscar_col(df, ["Apellido_Nombre", "Apellido y Nombre", "Nombre", "Efectivo"])
     col_dni = _buscar_col(df, ["DNI", "Documento"])
+    col_firma = _buscar_col(df, ["Firma_Base64", "Firma", "Firma_Digital", "Firma Digital", "Imagen_Firma", "Signature"])
 
     def extraer_hora(marca):
         txt = str(marca or "").strip()
@@ -1634,10 +1674,17 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
     df["Hora_Firma"] = df[col_marca].apply(extraer_hora) if col_marca else "-"
     df["Turno_Norm"] = df[col_turno].astype(str).str.strip().str.upper() if col_turno else ""
 
-    df_triples = df[df["Turno_Norm"].str.contains("TRIPLE", na=False)]
-    df_dobles = df[df["Turno_Norm"].str.contains("DOBLE", na=False)]
-    df_simples = df[df["Turno_Norm"].str.contains("SIMPLE", na=False)]
-    df_otros = df[~df["Turno_Norm"].str.contains("TRIPLE|DOBLE|SIMPLE", na=False)]
+    mask_triple = df["Turno_Norm"].str.contains("TRIPLE|12H|12 H|3 MOD|3°", na=False)
+    mask_doble = (~mask_triple) & df["Turno_Norm"].str.contains("DOBLE|8H|8 H|2 MOD|2°", na=False)
+    mask_simple = (~mask_triple) & (~mask_doble) & df["Turno_Norm"].str.contains("SIMPLE|4H|4 H|1 MOD|1°", na=False)
+
+    df_triples = df[mask_triple]
+    df_dobles = df[mask_doble]
+    df_simples = df[mask_simple]
+    df_otros = df[~(mask_triple | mask_doble | mask_simple)]
+
+    qr_target = str(enlace_asistencia or "").strip() or f"POLICIA_LA_RIOJA|{regional_ev}|{id_servicio}|{fecha_ev}|{tipo_evento}"
+    qr_src = _qr_base64_html(qr_target)
 
     def armar_tabla(sub_df):
         filas = ""
@@ -1646,6 +1693,12 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
             nom_v = r.get(col_nom, "") if col_nom else ""
             dni_v = r.get(col_dni, "") if col_dni else ""
             hora_v = r.get("Hora_Firma", "-")
+            firma_src = _resolver_src_firma(r.get(col_firma, "")) if col_firma else ""
+            if firma_src:
+                celda_firma = f"<img src='{firma_src}' alt='Firma' style='max-height: 44px; max-width: 135px; object-fit: contain; display: block; margin: 0 auto;' />"
+            else:
+                celda_firma = "<span style='color: #94a3b8; font-size: 11px;'>Sin firma digital</span>"
+
             filas += f"""
             <tr>
                 <td style="text-align: center; font-weight: bold;">{idx}</td>
@@ -1653,21 +1706,32 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
                 <td><b>{nom_v}</b></td>
                 <td style="text-align: center;">{dni_v}</td>
                 <td style="text-align: center; color: #1e7e34; font-weight: bold;">{hora_v} hs</td>
+                <td style="text-align: center; padding: 4px 6px; background: #ffffff;">{celda_firma}</td>
             </tr>
             """
         return f"""
         <table>
             <thead>
                 <tr>
-                    <th style="width: 40px; text-align: center;">N°</th>
-                    <th style="width: 140px;">Jerarquía</th>
+                    <th style="width: 36px; text-align: center;">N°</th>
+                    <th style="width: 130px;">Jerarquía</th>
                     <th>Apellido y Nombre</th>
-                    <th style="width: 100px; text-align: center;">DNI</th>
-                    <th style="width: 90px; text-align: center;">Hora Firma</th>
+                    <th style="width: 85px; text-align: center;">DNI</th>
+                    <th style="width: 80px; text-align: center;">Hora</th>
+                    <th style="width: 150px; text-align: center;">Firma Digital</th>
                 </tr>
             </thead>
             <tbody>{filas}</tbody>
         </table>
+        """
+
+    qr_bloque_html = ""
+    if qr_src:
+        qr_bloque_html = f"""
+        <div style="text-align: center; min-width: 115px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px;">
+            <img src="{qr_src}" alt="QR Verificación" style="width: 96px; height: 96px; display: block; margin: 0 auto;" />
+            <div style="font-size: 10px; font-weight: bold; color: #002060; margin-top: 3px;">VERIFICACIÓN QR</div>
+        </div>
         """
 
     html = f"""
@@ -1679,22 +1743,23 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
         <title>Planilla de Asistencia - {tipo_evento}</title>
         <style>
             body {{ font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; margin: 0; padding: 20px; }}
-            .container {{ max-width: 850px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }}
-            .header {{ background: #002060; color: white; padding: 20px; text-align: center; border-radius: 8px; border-bottom: 4px solid #D4AF37; }}
+            .container {{ max-width: 900px; margin: 0 auto; background: white; padding: 28px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }}
+            .header {{ background: #002060; color: white; padding: 18px 20px; text-align: center; border-radius: 8px; border-bottom: 4px solid #D4AF37; }}
             .header h1 {{ margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px; }}
             .header p {{ margin: 5px 0 0; font-size: 14px; color: #e2e8f0; }}
-            .info-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #f1f5f9; padding: 15px; border-radius: 8px; margin: 20px 0; font-size: 13px; border-left: 4px solid #002060; }}
+            .info-wrap {{ display: flex; justify-content: space-between; align-items: center; gap: 14px; background: #f1f5f9; padding: 14px; border-radius: 8px; margin: 18px 0; border-left: 4px solid #002060; }}
+            .info-grid {{ flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; font-size: 13px; }}
             .info-grid div b {{ color: #002060; }}
-            .seccion-box {{ margin-top: 25px; }}
-            .seccion-titulo {{ padding: 8px 15px; color: white; font-weight: bold; font-size: 14px; border-radius: 6px 6px 0 0; }}
+            .seccion-box {{ margin-top: 22px; }}
+            .seccion-titulo {{ padding: 8px 15px; color: white; font-weight: bold; font-size: 13.5px; border-radius: 6px 6px 0 0; }}
             .bg-triple {{ background: #8B0000; }}
             .bg-doble {{ background: #003366; }}
             .bg-simple {{ background: #1e7e34; }}
-            table {{ width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 13px; }}
-            th, td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }}
+            table {{ width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12.5px; }}
+            th, td {{ border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; vertical-align: middle; }}
             th {{ background: #f8fafc; color: #002060; font-weight: bold; }}
             tr:nth-child(even) {{ background: #f8fafc; }}
-            .btn-print {{ background: #002060; color: white; border: none; padding: 12px 24px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; display: block; width: 100%; margin-bottom: 20px; }}
+            .btn-print {{ background: #002060; color: white; border: none; padding: 12px 24px; font-size: 15px; font-weight: bold; border-radius: 8px; cursor: pointer; display: block; width: 100%; margin-bottom: 18px; }}
             .btn-print:hover {{ background: #003366; }}
             @media print {{
                 body {{ background: white; padding: 0; }}
@@ -1710,13 +1775,16 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
                 <h1>POLICÍA DE LA PROVINCIA DE LA RIOJA</h1>
                 <p>{str(regional_ev).upper()} - PLANILLA OFICIAL DE ASISTENCIA DIGITAL</p>
             </div>
-            <div class="info-grid">
-                <div><b>ID Servicio:</b> {id_servicio}</div>
-                <div><b>Fecha:</b> {fecha_ev}</div>
-                <div><b>Evento:</b> {tipo_evento}</div>
-                <div><b>Horario:</b> {horario_ev}</div>
-                <div style="grid-column: span 2;"><b>Predio / Lugar:</b> {predio_ev}</div>
-                <div style="grid-column: span 2;"><b>Total Efectivos Presentes:</b> {len(df)} efectivos</div>
+            <div class="info-wrap">
+                <div class="info-grid">
+                    <div><b>ID Servicio:</b> {id_servicio}</div>
+                    <div><b>Fecha:</b> {fecha_ev}</div>
+                    <div><b>Evento:</b> {tipo_evento}</div>
+                    <div><b>Horario:</b> {horario_ev}</div>
+                    <div style="grid-column: span 2;"><b>Predio / Lugar:</b> {predio_ev}</div>
+                    <div style="grid-column: span 2;"><b>Total Efectivos Presentes:</b> {len(df)} efectivos</div>
+                </div>
+                {qr_bloque_html}
             </div>
     """
 
@@ -1727,10 +1795,10 @@ def generar_reporte_html(df_asist_ev, id_servicio, tipo_evento, fecha_ev, horari
     if not df_simples.empty:
         html += f"<div class='seccion-box'><div class='seccion-titulo bg-simple'>TURNO SIMPLE (4h)</div>{armar_tabla(df_simples)}</div>"
     if not df_otros.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>OTROS PUESTOS</div>{armar_tabla(df_otros)}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>ASISTENCIA REGISTRADA</div>{armar_tabla(df_otros)}</div>"
 
     html += """
-    <div style='margin-top: 28px; border: 1.5px solid #002060; border-radius: 8px; padding: 16px 20px; background: #f8fafc; page-break-inside: avoid;'>
+    <div style='margin-top: 26px; border: 1.5px solid #002060; border-radius: 8px; padding: 16px 20px; background: #f8fafc; page-break-inside: avoid;'>
         <div style='font-weight: bold; color: #002060; font-size: 13px; text-transform: uppercase; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 16px;'>
             Conformidad del Encargado del Evento / Servicio
         </div>
@@ -2249,10 +2317,12 @@ def vista_observador():
                     
                     if str_lit.button("🖨️ Generar Reporte Web (HTML)", key="btn_html_obs"):
                         with str_lit.spinner("Generando reporte..."):
+                            col_enlace_ev = next((c for c in row_serv_asist.index if "Enlace Asistencia" in str(c)), COL_ENLACE_ASIST)
                             html_content = generar_reporte_html(
                                 df_filtrado_evento, id_sel_asist, str(row_serv_asist.get(COL_TIPO_EV, "")), 
                                 str(row_serv_asist.get(COL_FECHA, "")), str(row_serv_asist.get(COL_HORARIO, "")),
-                                str(row_serv_asist.get(COL_UBI, "")), str(row_serv_asist.get(COL_REGIONAL, ""))
+                                str(row_serv_asist.get(COL_UBI, "")), str(row_serv_asist.get(COL_REGIONAL, "")),
+                                enlace_asistencia=str(row_serv_asist.get(col_enlace_ev, "")).strip(),
                             )
                             
                             nombre_ev = limpiar_texto_archivo(row_serv_asist.get(COL_TIPO_EV, ""))
@@ -2591,10 +2661,12 @@ def vista_admin():
                     with c_btn_pdf:
                         if str_lit.button("🖨️ Generar Reporte Web (HTML)"):
                             with str_lit.spinner("Generando reporte..."):
+                                col_enlace_ev = next((c for c in row_serv_asist.index if "Enlace Asistencia" in str(c)), COL_ENLACE_ASIST)
                                 html_content = generar_reporte_html(
                                     df_filtrado_evento, id_sel_asist, str(row_serv_asist.get(COL_TIPO_EV, "")), 
                                     str(row_serv_asist.get(COL_FECHA, "")), str(row_serv_asist.get(COL_HORARIO, "")),
-                                    str(row_serv_asist.get(COL_UBI, "")), str(row_serv_asist.get(COL_REGIONAL, ""))
+                                    str(row_serv_asist.get(COL_UBI, "")), str(row_serv_asist.get(COL_REGIONAL, "")),
+                                    enlace_asistencia=str(row_serv_asist.get(col_enlace_ev, "")).strip(),
                                 )
                                 
                                 nombre_ev = limpiar_texto_archivo(row_serv_asist.get(COL_TIPO_EV, ""))
