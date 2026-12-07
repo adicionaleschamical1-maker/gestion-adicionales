@@ -2118,9 +2118,9 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
         key_prefix="carga",
     )
 
-    str_lit.markdown("### 📎 Documentación Obligatoria")
-    f_hab = str_lit.file_uploader("Habilitación Municipal (PDF/JPG/PNG) *", type=["pdf", "jpg", "jpeg", "png"], key=f"hab_{counter}")
+    str_lit.markdown("### 📎 Documentación")
     f_comp = str_lit.file_uploader("Comprobante de Pago (PDF/JPG/PNG) *", type=["pdf", "jpg", "jpeg", "png"], key=f"comp_{counter}")
+    f_hab = str_lit.file_uploader("Habilitación Municipal (Opcional)", type=["pdf", "jpg", "jpeg", "png"], key=f"hab_{counter}")
     f_cont = str_lit.file_uploader("Contrato (Opcional)", type=["pdf", "jpg", "jpeg", "png"], key=f"cont_{counter}")
     obs = str_lit.text_area("Observaciones (Opcional)", key=f"obs_{counter}")
 
@@ -2146,8 +2146,8 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
         if not confirmar_carga:
             str_lit.warning("⚠️ Marcá la casilla de verificación antes de enviar.")
             return
-        if not all([tipo_ev.strip(), predio.strip(), org.strip(), pag.strip()]) or not f_hab or not f_comp:
-            str_lit.error("Completá todos los campos obligatorios (*) y adjuntá Habilitación y Comprobante.")
+        if not all([tipo_ev.strip(), predio.strip(), org.strip(), pag.strip()]) or not f_comp:
+            str_lit.error("Completá todos los campos obligatorios (*) y adjuntá el Comprobante de Pago.")
             return
         if not (validar_cuil(cuil_org) and validar_cuil(cuil_pag)):
             str_lit.error("Los CUIL deben tener exactamente 11 números sin guiones.")
@@ -2180,10 +2180,12 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
             id_base = generar_id_corto(regional_fija, dependencia_fija, dias_lista[0]["fecha_str"], df_exist)
             nombre_limpio_ev = limpiar_texto_archivo(tipo_ev.strip())
 
-            ext_hab, tipo_hab_env = _extension_y_tipo_envio(f_hab)
             ext_comp, tipo_comp_env = _extension_y_tipo_envio(f_comp)
-            b64_hab = preparar_archivo_base64(f_hab)
             b64_comp = preparar_archivo_base64(f_comp)
+
+            b64_hab = preparar_archivo_base64(f_hab) if f_hab else ""
+            ext_hab, tipo_hab_env = _extension_y_tipo_envio(f_hab) if f_hab else ("", "")
+
             b64_cont = preparar_archivo_base64(f_cont) if f_cont else ""
             ext_cont, tipo_cont_env = _extension_y_tipo_envio(f_cont) if f_cont else ("", "")
 
@@ -2228,7 +2230,7 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                     "estado_central": "🟡 Pendiente",
                     "estado_asistencia": "",
                     "archivo_hab_b64": b64_hab,
-                    "archivo_hab_nombre": f"{fecha_archivo} - Habilitacion - {nombre_limpio_ev}.{ext_hab}",
+                    "archivo_hab_nombre": f"{fecha_archivo} - Habilitacion - {nombre_limpio_ev}.{ext_hab}" if f_hab else "",
                     "archivo_hab_tipo": tipo_hab_env,
                     "archivo_comp_b64": b64_comp,
                     "archivo_comp_nombre": f"{fecha_archivo} - Comprobante - {nombre_limpio_ev}.{ext_comp}",
