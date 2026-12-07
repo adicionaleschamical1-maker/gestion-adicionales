@@ -1601,37 +1601,6 @@ def _bloque_consolidado_ui(
                 key=f"dl_cons_{key_prefix}",
             )
 
-# --- GENERADOR DE REPORTE DE ASISTENCIA WEB (HTML) ---
-def _qr_base64_html(texto_qr: str) -> str:
-    if not texto_qr:
-        return ""
-    try:
-        buf = generar_qr_bytes(texto_qr)
-        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
-    except Exception as e:
-        logger.error(f"Error generando QR HTML: {e}")
-        return ""
-
-def _resolver_src_firma(valor_firma) -> str:
-    val = str(valor_firma or "").strip()
-    if not val:
-        return ""
-    if val.startswith("data:image"):
-        return val
-    if val.startswith("http"):
-        match = re.search(r'(?:/d/|id=)([a-zA-Z0-9_-]+)', val)
-        if match:
-            file_id = match.group(1)
-            img_bytes = descargar_imagen_drive(val)
-            if img_bytes:
-                return "data:image/png;base64," + base64.b64encode(img_bytes.getvalue()).decode("utf-8")
-            return f"https://drive.google.com/thumbnail?id={file_id}&sz=w300"
-        return val
-    if len(val) > 80 and re.fullmatch(r'[A-Za-z0-9+/=\s]+', val):
-        limpio = "".join(val.split())
-        return f"data:image/png;base64,{limpio}"
-    return ""
-
 def generar_reporte_html(
     df_asist_ev,
     id_servicio,
@@ -1657,21 +1626,12 @@ def generar_reporte_html(
                     return col_real
         return None
 
-    col_marca = _buscar_col(df, ["Marca_Temporal", "Marca temporal", "Fecha Hora", "Timestamp", "Hora"])
     col_turno = _buscar_col(df, ["Turno_Modulo", "Turno Modulo", "Turno", "Modulo", "Módulo"])
     col_jer = _buscar_col(df, ["Jerarquia", "Jerarquía", "Grado"])
     col_nom = _buscar_col(df, ["Apellido_Nombre", "Apellido y Nombre", "Nombre", "Efectivo"])
     col_dni = _buscar_col(df, ["DNI", "Documento"])
     col_firma = _buscar_col(df, ["Firma_Base64", "Firma", "Firma_Digital", "Firma Digital", "Imagen_Firma", "Signature"])
 
-    def extraer_hora(marca):
-        txt = str(marca or "").strip()
-        if not txt:
-            return "-"
-        partes = txt.split(" ")
-        return partes[1][:5] if len(partes) > 1 else txt[:5]
-
-    df["Hora_Firma"] = df[col_marca].apply(extraer_hora) if col_marca else "-"
     df["Turno_Norm"] = df[col_turno].astype(str).str.strip().str.upper() if col_turno else ""
 
     mask_triple = df["Turno_Norm"].str.contains("TRIPLE|12H|12 H|3 MOD|3°", na=False)
@@ -1686,7 +1646,7 @@ def generar_reporte_html(
     qr_target = str(enlace_asistencia or "").strip() or f"POLICIA_LA_RIOJA|{regional_ev}|{id_servicio}|{fecha_ev}|{tipo_evento}"
     qr_src = _qr_base64_html(qr_target)
 
-   def armar_tabla(sub_df):
+    def armar_tabla(sub_df):
         filas = ""
         for idx, (_, r) in enumerate(sub_df.iterrows(), 1):
             jer_v = r.get(col_jer, "") if col_jer else ""
@@ -1716,21 +1676,6 @@ def generar_reporte_html(
                     <th>Apellido y Nombre</th>
                     <th style="width: 95px; text-align: center;">DNI</th>
                     <th style="width: 165px; text-align: center;">Firma Digital</th>
-                </tr>
-            </thead>
-            <tbody>{filas}</tbody>
-        </table>
-        """
-        return f"""
-        <table>
-            <thead>
-                <tr>
-                    <th style="width: 36px; text-align: center;">N°</th>
-                    <th style="width: 130px;">Jerarquía</th>
-                    <th>Apellido y Nombre</th>
-                    <th style="width: 85px; text-align: center;">DNI</th>
-                    <th style="width: 80px; text-align: center;">Hora</th>
-                    <th style="width: 150px; text-align: center;">Firma Digital</th>
                 </tr>
             </thead>
             <tbody>{filas}</tbody>
@@ -1829,7 +1774,6 @@ def generar_reporte_html(
 
     html += "</div></body></html>"
     return html
-
 # --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE ---
 def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
     str_lit.markdown(f"**{titulo}**")
