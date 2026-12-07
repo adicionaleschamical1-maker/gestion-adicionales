@@ -313,8 +313,16 @@ def cargar_usuarios_df() -> pd.DataFrame:
 
 @str_lit.cache_data(ttl=5, show_spinner=False)
 def cargar_asistencia_digital_df() -> pd.DataFrame:
-    try: return pd.DataFrame(abrir_hoja(HOJA_ASISTENCIA).get_all_records())
-    except Exception as e: logger.error(f"Error asistencia: {e}"); return pd.DataFrame()
+    try:
+        hoja = abrir_hoja(HOJA_ASISTENCIA)
+        datos = hoja.get_all_values()
+        if not datos:
+            return pd.DataFrame()
+        cabecera = [str(c).strip() for c in datos[0]]
+        return pd.DataFrame(datos[1:], columns=cabecera)
+    except Exception as e:
+        logger.error(f"Error asistencia: {e}")
+        return pd.DataFrame()
 
 @str_lit.cache_data(ttl=5, show_spinner=False)
 def verificar_modo_mantenimiento() -> bool:
@@ -1211,8 +1219,7 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-
-# --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
+    # --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
 def _texto_pdf_seguro(texto) -> str:
     if texto is None:
         return ""
@@ -1626,6 +1633,30 @@ def _resolver_src_firma(valor_firma) -> str:
         return f"data:image/png;base64,{limpio}"
     return ""
 
+def _clasificar_modulo_asistencia(valor_turno: str) -> str:
+    s = unicodedata.normalize("NFKD", str(valor_turno or "")).encode("ASCII", "ignore").decode("utf-8").upper().strip()
+    if not s:
+        return "OTRO"
+    if re.search(r"\b(TRIPLE|12\s*H|12\s*HS|3\s*MOD|3\s*MODULOS|MODULO\s*3|MOD\s*3|3°|3RO|TERCER)\b", s):
+        return "TRIPLE"
+    if re.search(r"\b(DOBLE|8\s*H|8\s*HS|2\s*MOD|2\s*MODULOS|MODULO\s*2|MOD\s*2|2°|2DO|SEGUNDO)\b", s):
+        return "DOBLE"
+    if re.search(r"\b(SIMPLE|4\s*H|4\s*HS|1\s*MOD|1\s*MODULO|MODULO\s*1|MOD\s*1|1°|1RO|PRIMER)\b", s):
+        return "SIMPLE"
+    return "OTRO"
+
+def _etiqueta_modulo_legible(valor_turno: str, cat: str) -> str:
+    raw = str(valor_turno or "").strip()
+    if raw:
+        return raw
+    if cat == "TRIPLE":
+        return "Módulo Triple (12h)"
+    if cat == "DOBLE":
+        return "Módulo Doble (8h)"
+    if cat == "SIMPLE":
+        return "Módulo Simple (4h)"
+    return "Sin especificar"
+
 def generar_reporte_html(
     df_asist_ev,
     id_servicio,
@@ -1639,44 +1670,51 @@ def generar_reporte_html(
     df = df_asist_ev.copy()
 
     def _buscar_col(df_target, candidatos):
-        mapa = {str(c).strip().lower().replace("_", " "): c for c in df_target.columns}
+        mapa = {re.sub(r"\s+", " ", str(c).strip().lower().replace("_", " ")): c for c in df_target.columns}
         for cand in candidatos:
-            clave = cand.strip().lower().replace("_", " ")
+            clave = re.sub(r"\s+", " ", cand.strip().lower().replace("_", " "))
             if clave in mapa:
                 return mapa[clave]
         for cand in candidatos:
-            clave = cand.strip().lower().replace("_", " ")
+            clave = re.sub(r"\s+", " ", cand.strip().lower().replace("_", " "))
             for k_norm, col_real in mapa.items():
                 if clave in k_norm:
                     return col_real
         return None
 
-    col_turno = _buscar_col(df, ["Turno_Modulo", "Turno Modulo", "Turno", "Modulo", "Módulo"])
+    col_turno = _buscar_col(
+        df,
+        [
+            "Turno_Modulo", "Turno Modulo", "Turno / Módulo", "Turno / Modulo",
+            "Modulo", "Módulo", "Modulos", "Módulos", "Turno", "Tipo_Modulo", "Tipo Modulo", "Duracion", "Duración"
+        ],
+    )
     col_jer = _buscar_col(df, ["Jerarquia", "Jerarquía", "Grado"])
     col_nom = _buscar_col(df, ["Apellido_Nombre", "Apellido y Nombre", "Nombre", "Efectivo"])
     col_dni = _buscar_col(df, ["DNI", "Documento"])
     col_firma = _buscar_col(df, ["Firma_Base64", "Firma", "Firma_Digital", "Firma Digital", "Imagen_Firma", "Signature"])
 
-    df["Turno_Norm"] = df[col_turno].astype(str).str.strip().str.upper() if col_turno else ""
+    if col_turno:
+        df["_cat_mod"] = df[col_turno].apply(_clasificar_modulo_asistencia)
+    else:
+        df["_cat_mod"] = "OTRO"
 
-    mask_triple = df["Turno_Norm"].str.contains("TRIPLE|12H|12 H|3 MOD|3°", na=False)
-    mask_doble = (~mask_triple) & df["Turno_Norm"].str.contains("DOBLE|8H|8 H|2 MOD|2°", na=False)
-    mask_simple = (~mask_triple) & (~mask_doble) & df["Turno_Norm"].str.contains("SIMPLE|4H|4 H|1 MOD|1°", na=False)
-
-    df_triples = df[mask_triple]
-    df_dobles = df[mask_doble]
-    df_simples = df[mask_simple]
-    df_otros = df[~(mask_triple | mask_doble | mask_simple)]
+    df_triples = df[df["_cat_mod"] == "TRIPLE"]
+    df_dobles = df[df["_cat_mod"] == "DOBLE"]
+    df_simples = df[df["_cat_mod"] == "SIMPLE"]
+    df_otros = df[df["_cat_mod"] == "OTRO"]
 
     qr_target = str(enlace_asistencia or "").strip() or f"POLICIA_LA_RIOJA|{regional_ev}|{id_servicio}|{fecha_ev}|{tipo_evento}"
     qr_src = _qr_base64_html(qr_target)
 
-    def armar_tabla(sub_df):
+    def armar_tabla(sub_df, cat_seccion):
         filas = ""
         for idx, (_, r) in enumerate(sub_df.iterrows(), 1):
             jer_v = r.get(col_jer, "") if col_jer else ""
             nom_v = r.get(col_nom, "") if col_nom else ""
             dni_v = r.get(col_dni, "") if col_dni else ""
+            raw_turno = r.get(col_turno, "") if col_turno else ""
+            mod_txt = _etiqueta_modulo_legible(raw_turno, cat_seccion)
             firma_src = _resolver_src_firma(r.get(col_firma, "")) if col_firma else ""
             if firma_src:
                 celda_firma = f"<img src='{firma_src}' alt='Firma' style='max-height: 44px; max-width: 150px; object-fit: contain; display: block; margin: 0 auto;' />"
@@ -1689,6 +1727,7 @@ def generar_reporte_html(
                 <td>{jer_v}</td>
                 <td><b>{nom_v}</b></td>
                 <td style="text-align: center;">{dni_v}</td>
+                <td style="text-align: center; font-weight: 600; color: #002060;">{mod_txt}</td>
                 <td style="text-align: center; padding: 4px 6px; background: #ffffff;">{celda_firma}</td>
             </tr>
             """
@@ -1697,10 +1736,11 @@ def generar_reporte_html(
             <thead>
                 <tr>
                     <th style="width: 36px; text-align: center;">N°</th>
-                    <th style="width: 140px;">Jerarquía</th>
+                    <th style="width: 135px;">Jerarquía</th>
                     <th>Apellido y Nombre</th>
-                    <th style="width: 95px; text-align: center;">DNI</th>
-                    <th style="width: 165px; text-align: center;">Firma Digital</th>
+                    <th style="width: 90px; text-align: center;">DNI</th>
+                    <th style="width: 120px; text-align: center;">Módulo</th>
+                    <th style="width: 160px; text-align: center;">Firma Digital</th>
                 </tr>
             </thead>
             <tbody>{filas}</tbody>
@@ -1725,7 +1765,7 @@ def generar_reporte_html(
         <title>Planilla de Asistencia - {tipo_evento}</title>
         <style>
             body {{ font-family: Arial, sans-serif; color: #1e293b; background: #f8fafc; margin: 0; padding: 20px; }}
-            .container {{ max-width: 900px; margin: 0 auto; background: white; padding: 28px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }}
+            .container {{ max-width: 920px; margin: 0 auto; background: white; padding: 28px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }}
             .header {{ background: #002060; color: white; padding: 18px 20px; text-align: center; border-radius: 8px; border-bottom: 4px solid #D4AF37; }}
             .header h1 {{ margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 1px; }}
             .header p {{ margin: 5px 0 0; font-size: 14px; color: #e2e8f0; }}
@@ -1771,13 +1811,13 @@ def generar_reporte_html(
     """
 
     if not df_triples.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-triple'>TURNO TRIPLE (12h)</div>{armar_tabla(df_triples)}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo bg-triple'>MÓDULO TRIPLE (12h) - {len(df_triples)} efectivo(s)</div>{armar_tabla(df_triples, 'TRIPLE')}</div>"
     if not df_dobles.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-doble'>TURNO DOBLE (8h)</div>{armar_tabla(df_dobles)}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo bg-doble'>MÓDULO DOBLE (8h) - {len(df_dobles)} efectivo(s)</div>{armar_tabla(df_dobles, 'DOBLE')}</div>"
     if not df_simples.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-simple'>TURNO SIMPLE (4h)</div>{armar_tabla(df_simples)}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo bg-simple'>MÓDULO SIMPLE (4h) - {len(df_simples)} efectivo(s)</div>{armar_tabla(df_simples, 'SIMPLE')}</div>"
     if not df_otros.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>ASISTENCIA REGISTRADA</div>{armar_tabla(df_otros)}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>ASISTENCIA REGISTRADA - {len(df_otros)} efectivo(s)</div>{armar_tabla(df_otros, 'OTRO')}</div>"
 
     html += """
     <div style='margin-top: 26px; border: 1.5px solid #002060; border-radius: 8px; padding: 16px 20px; background: #f8fafc; page-break-inside: avoid;'>
@@ -1799,7 +1839,8 @@ def generar_reporte_html(
 
     html += "</div></body></html>"
     return html
-    # --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE ---
+
+# --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE ---
 def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
     str_lit.markdown(f"**{titulo}**")
     opciones = ["➕ Cargar nuevo / Escribir manual"]
@@ -1896,7 +1937,6 @@ def vista_login():
                             registrar_auditoria(nombre_real, "Inicio de Sesión", f"Rol: {rol_norm} | {str_lit.session_state.dependencia}")
                             str_lit.rerun()
                         else: str_lit.error("Contraseña incorrecta.")
-
 # --- FORMULARIO REUTILIZABLE DE CARGA ---
 def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre_efectivo):
     str_lit.subheader(f"📝 Solicitud de Servicio - {dependencia_fija}")
@@ -2593,20 +2633,23 @@ def vista_admin():
 
             data_norm = data.copy()
             data_norm[COL_ID_SERV] = data_norm[COL_ID_SERV].astype(str).str.strip()
+            candidatas_est_base = [c for c in data_norm.columns if "estado asistencia" in str(c).strip().lower()]
+            col_est_base = candidatas_est_base[-1] if candidatas_est_base else COL_ESTADO_ASIST
+            if col_est_base not in data_norm.columns:
+                data_norm[col_est_base] = ""
+            data_norm["_estado_asist_real"] = data_norm[col_est_base].fillna("").astype(str).str.strip()
+
             df_resumen = pd.merge(df_agrupado, data_norm, on=COL_ID_SERV, how="inner")
 
             if not df_resumen.empty:
-                col_est_asist_real = next((c for c in df_resumen.columns if "Estado Asistencia" in str(c)), COL_ESTADO_ASIST)
-                if col_est_asist_real not in df_resumen.columns:
-                    df_resumen[col_est_asist_real] = ""
-
                 filtro_asist = str_lit.radio("Filtrar por estado:", ["Todas", "🟡 Pendientes", "🟢 Enviadas"], horizontal=True, key="filtro_asist")
-                est_series = df_resumen[col_est_asist_real].astype(str).str.strip()
+                est_series = df_resumen["_estado_asist_real"].fillna("").astype(str).str.strip()
+                es_enviada = est_series.str.startswith("🟢") | est_series.str.lower().str.contains("enviad", na=False)
 
                 if filtro_asist == "🟡 Pendientes":
-                    df_mostrar = df_resumen[~est_series.str.startswith("🟢")]
+                    df_mostrar = df_resumen[~es_enviada]
                 elif filtro_asist == "🟢 Enviadas":
-                    df_mostrar = df_resumen[est_series.str.startswith("🟢")]
+                    df_mostrar = df_resumen[es_enviada]
                 else:
                     df_mostrar = df_resumen
 
@@ -2623,8 +2666,6 @@ def vista_admin():
                 df_mostrar = _ordenar_df_por_fecha_asc(df_mostrar, COL_FECHA)
 
                 cols_a_mostrar = [COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, "Efectivos_Cargados"]
-                if col_est_asist_real in df_mostrar.columns:
-                    cols_a_mostrar.append(col_est_asist_real)
                 str_lit.dataframe(df_mostrar[cols_a_mostrar], use_container_width=True)
                 str_lit.markdown("---")
                 
@@ -2636,6 +2677,10 @@ def vista_admin():
                     df_filtrado_evento = df_asist_norm[df_asist_norm[COL_ID_SERV] == id_sel_asist]
                     row_serv_asist = df_resumen[df_resumen[COL_ID_SERV] == id_sel_asist].iloc[0]
                     puede_mod_asist = (str(row_serv_asist.get(COL_REGIONAL, "")).strip() == regional_admin)
+                    ya_enviada = bool(
+                        str(row_serv_asist.get("_estado_asist_real", "")).strip().startswith("🟢")
+                        or "enviad" in str(row_serv_asist.get("_estado_asist_real", "")).strip().lower()
+                    )
                     
                     c_btn_pdf, c_btn_marcar = str_lit.columns(2)
                     
@@ -2661,7 +2706,7 @@ def vista_admin():
 
                     if puede_mod_asist:
                         with c_btn_marcar:
-                            if not str(row_serv_asist.get(col_est_asist_real, "")).strip().startswith("🟢"):
+                            if not ya_enviada:
                                 if str_lit.button("✅ Marcar Asistencia como Enviada"):
                                     with str_lit.spinner("Actualizando..."):
                                         res = _post_apps_script({"action": "marcar_asistencia_enviada", "id_servicio": id_sel_asist})
