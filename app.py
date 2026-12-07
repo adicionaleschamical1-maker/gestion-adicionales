@@ -1893,6 +1893,23 @@ def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
     return nombre_final, cuil_final
 
 # --- GESTIÓN DE ACCESO ---
+def _obtener_clave_usuario(fila_usuario: pd.Series) -> str:
+    candidatos = [
+        "clave personal",
+        "clave_personal",
+        "clavepersonal",
+        "clave",
+        "password",
+        "contraseña",
+        "contrasena",
+    ]
+    for col in candidatos:
+        if col in fila_usuario.index:
+            val = str(fila_usuario.get(col, "")).strip()
+            if val and val.lower() not in ("nan", "none"):
+                return val
+    return ""
+
 def vista_login():
     c1, c2, c3 = str_lit.columns([1, 1.4, 1])
     with c2:
@@ -1940,15 +1957,17 @@ def vista_login():
                         str_lit.session_state.rol = rol_norm
                         str_lit.session_state.nombre_apellido = nombre_real
                         
-                        clave_guardada = str(u.get("password", "")).strip()
+                       clave_guardada = _obtener_clave_usuario(u)
                         if not clave_guardada:
-                            str_lit.session_state.cambio_clave_requerido = True; str_lit.rerun()
+                            str_lit.session_state.cambio_clave_requerido = True
+                            str_lit.rerun()
                         elif pwd.strip() == clave_guardada:
                             str_lit.session_state.autenticado = True
                             str_lit.query_params["sid"] = f"{dni.strip()}:{_generar_token_sesion(dni.strip())}"
                             registrar_auditoria(nombre_real, "Inicio de Sesión", f"Rol: {rol_norm} | {str_lit.session_state.dependencia}")
                             str_lit.rerun()
-                        else: str_lit.error("Contraseña incorrecta.")
+                        else:
+                            str_lit.error("Contraseña incorrecta.")
 
 # --- FORMULARIO REUTILIZABLE DE CARGA ---
 def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre_efectivo):
