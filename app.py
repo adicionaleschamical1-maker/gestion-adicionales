@@ -1262,6 +1262,7 @@ def _texto_pdf_seguro(texto) -> str:
     s = unicodedata.normalize("NFKD", str(texto)).encode("latin-1", "ignore").decode("latin-1")
     return " ".join(s.split()).strip()
 
+
 def _ajustar_texto_celda(pdf: FPDF, texto: str, ancho_celda: float) -> str:
     txt = _texto_pdf_seguro(texto)
     ancho_util = max(8.0, ancho_celda - 3.0)
@@ -1270,6 +1271,33 @@ def _ajustar_texto_celda(pdf: FPDF, texto: str, ancho_celda: float) -> str:
     while len(txt) > 1 and pdf.get_string_width(txt + "..") > ancho_util:
         txt = txt[:-1]
     return (txt + "..") if txt else ""
+
+
+def _obtener_valor_asist(fila_ef: pd.Series, candidatos: list) -> str:
+    for col in candidatos:
+        if col in fila_ef.index:
+            val = fila_ef.get(col)
+            if val is not None and str(val).strip() != "" and str(val).strip().lower() != "nan":
+                return str(val).strip()
+    # Búsqueda insensible a mayúsculas/tildes si hiciera falta
+    mapa_norm = {
+        unicodedata.normalize("NFKD", str(c).strip().lower())
+        .encode("latin-1", "ignore")
+        .decode("latin-1"): c
+        for c in fila_ef.index
+    }
+    for cand in candidatos:
+        k = (
+            unicodedata.normalize("NFKD", str(cand).strip().lower())
+            .encode("latin-1", "ignore")
+            .decode("latin-1")
+        )
+        if k in mapa_norm:
+            val = fila_ef.get(mapa_norm[k])
+            if val is not None and str(val).strip() != "" and str(val).strip().lower() != "nan":
+                return str(val).strip()
+    return ""
+
 
 def generar_pdf_consolidado(
     df_servicios: pd.DataFrame,
@@ -1280,18 +1308,35 @@ def generar_pdf_consolidado(
     df_orden = _ordenar_df_por_fecha_asc(df_servicios, COL_FECHA)
 
     pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_margins(left=10, top=10, right=10)
     pdf.set_auto_page_break(auto=True, margin=14)
     pdf.add_page()
+
+    ancho_util_pagina = pdf.w - pdf.l_margin - pdf.r_margin  # 277.0 mm en A4 Landscape
 
     pdf.set_fill_color(0, 32, 96)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("helvetica", "B", 13)
-    pdf.cell(0, 9, _texto_pdf_seguro("POLICÍA DE LA PROVINCIA DE LA RIOJA - PLANILLA CONSOLIDADA DE SERVICIOS ADICIONALES"), ln=True, align="C", fill=True)
+    pdf.cell(
+        ancho_util_pagina,
+        9,
+        _texto_pdf_seguro("POLICÍA DE LA PROVINCIA DE LA RIOJA - PLANILLA CONSOLIDADA DE SERVICIOS ADICIONALES"),
+        ln=True,
+        align="C",
+        fill=True,
+    )
 
     pdf.set_fill_color(0, 51, 102)
     pdf.set_font("helvetica", "B", 9)
     fecha_emision = datetime.datetime.now().strftime("%d/%m/%Y %H:%M hs")
-    pdf.cell(0, 6.5, _texto_pdf_seguro(f"FILTRO / PERÍODO: {titulo_rango.upper()}   |   EMISIÓN: {fecha_emision}"), ln=True, align="C", fill=True)
+    pdf.cell(
+        ancho_util_pagina,
+        6.5,
+        _texto_pdf_seguro(f"FILTRO / PERÍODO: {titulo_rango.upper()}   |   EMISIÓN: {fecha_emision}"),
+        ln=True,
+        align="C",
+        fill=True,
+    )
     pdf.ln(3)
 
     total_servicios = len(df_orden)
@@ -1323,7 +1368,7 @@ def generar_pdf_consolidado(
         f"Combustible: ${total_combustible:,.2f}   |   "
         f"TOTAL GENERAL: ${total_monto:,.2f}"
     )
-    pdf.cell(0, 7, _texto_pdf_seguro(resumen_txt), border=1, ln=True, align="C", fill=True)
+    pdf.cell(ancho_util_pagina, 7, _texto_pdf_seguro(resumen_txt), border=1, ln=True, align="C", fill=True)
     pdf.ln(3)
 
     columnas_cfg = [
@@ -1341,6 +1386,7 @@ def generar_pdf_consolidado(
     ]
 
     def dibujar_cabecera_tabla():
+        pdf.set_x(pdf.l_margin)
         pdf.set_fill_color(0, 32, 96)
         pdf.set_text_color(255, 255, 255)
         pdf.set_font("helvetica", "B", 7.5)
@@ -1358,6 +1404,7 @@ def generar_pdf_consolidado(
             dibujar_cabecera_tabla()
             pdf.set_font("helvetica", "", 7.2)
 
+        pdf.set_x(pdf.l_margin)
         if idx % 2 == 1:
             pdf.set_fill_color(248, 250, 252)
             fill = True
@@ -1394,6 +1441,7 @@ def generar_pdf_consolidado(
 
     if pdf.get_y() > 184:
         pdf.add_page()
+    pdf.set_x(pdf.l_margin)
     pdf.set_fill_color(232, 245, 233)
     pdf.set_text_color(0, 32, 96)
     pdf.set_font("helvetica", "B", 7.5)
@@ -1416,11 +1464,12 @@ def generar_pdf_consolidado(
         id_srv = str(row.get(COL_ID_SERV, "")).strip()
         desglose_row = _obtener_desglose_economico(row)
 
+        pdf.set_x(pdf.l_margin)
         pdf.set_fill_color(0, 32, 96)
         pdf.set_text_color(255, 255, 255)
         pdf.set_font("helvetica", "B", 11)
         pdf.cell(
-            0,
+            ancho_util_pagina,
             8,
             _texto_pdf_seguro(f"EXPEDIENTE {idx_srv}/{total_servicios}: {id_srv}  -  {row.get(COL_TIPO_EV, '')}"),
             ln=True,
@@ -1431,11 +1480,31 @@ def generar_pdf_consolidado(
         pdf.ln(2)
 
         def fila_d(etq, val):
+            ancho_etq = 48.0
+            ancho_val = ancho_util_pagina - ancho_etq  # 229.0 mm
+            txt_val = _texto_pdf_seguro(f" {val}")
+            pdf.set_font("helvetica", "", 8.5)
+            # Calcular cuántas líneas ocupará el valor para sincronizar altura de ambas celdas
+            lineas = pdf.multi_cell(ancho_val, 5.5, txt_val, split_only=True)
+            num_lineas = max(1, len(lineas))
+            alto_fila = num_lineas * 5.5
+
+            if pdf.get_y() + alto_fila > (pdf.h - pdf.b_margin):
+                pdf.add_page()
+
+            x_ini = pdf.l_margin
+            y_ini = pdf.get_y()
+
+            pdf.set_xy(x_ini, y_ini)
             pdf.set_fill_color(240, 244, 248)
             pdf.set_font("helvetica", "B", 8.5)
-            pdf.cell(48, 6, _texto_pdf_seguro(f" {etq}"), border=1, align="L", fill=True)
+            pdf.cell(ancho_etq, alto_fila, _texto_pdf_seguro(f" {etq}"), border=1, align="L", fill=True)
+
+            pdf.set_xy(x_ini + ancho_etq, y_ini)
             pdf.set_font("helvetica", "", 8.5)
-            pdf.multi_cell(229, 6, _texto_pdf_seguro(f" {val}"), border=1, align="L")
+            pdf.multi_cell(ancho_val, 5.5, txt_val, border=1, align="L")
+
+            pdf.set_xy(x_ini, y_ini + alto_fila)
 
         fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
         fila_d("Fecha y Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')} ({row.get('Horas', '')} hs / {row.get('Modulos', '')} mod.)")
@@ -1464,13 +1533,15 @@ def generar_pdf_consolidado(
             df_ef = df_asist_norm[df_asist_norm[COL_ID_SERV] == id_srv]
             if not df_ef.empty:
                 pdf.ln(3)
+                pdf.set_x(pdf.l_margin)
                 pdf.set_fill_color(0, 51, 102)
                 pdf.set_text_color(255, 255, 255)
                 pdf.set_font("helvetica", "B", 9)
-                pdf.cell(0, 6.5, _texto_pdf_seguro(f"  NÓMINA DE EFECTIVOS EN ASISTENCIA ({len(df_ef)})"), ln=True, fill=True)
+                pdf.cell(ancho_util_pagina, 6.5, _texto_pdf_seguro(f"  NÓMINA DE EFECTIVOS EN ASISTENCIA ({len(df_ef)})"), ln=True, fill=True)
                 pdf.set_text_color(0, 0, 0)
 
                 cols_ef = [("Jerarquía", 42), ("Apellido y Nombre", 95), ("DNI", 32), ("Turno / Módulo", 48), ("Hora Firma", 60)]
+                pdf.set_x(pdf.l_margin)
                 pdf.set_fill_color(230, 236, 245)
                 pdf.set_font("helvetica", "B", 8)
                 for tit_e, w_e in cols_ef:
@@ -1481,12 +1552,21 @@ def generar_pdf_consolidado(
                 for _, r_ef in df_ef.iterrows():
                     if pdf.get_y() > 186:
                         pdf.add_page()
+                        pdf.set_x(pdf.l_margin)
+                        pdf.set_fill_color(230, 236, 245)
+                        pdf.set_font("helvetica", "B", 8)
+                        for tit_e, w_e in cols_ef:
+                            pdf.cell(w_e, 6, _texto_pdf_seguro(tit_e), border=1, align="C", fill=True)
+                        pdf.ln()
+                        pdf.set_font("helvetica", "", 7.8)
+
+                    pdf.set_x(pdf.l_margin)
                     vals_ef = [
-                        str(r_ef.get("Jerarquia", "")),
-                        str(r_ef.get("Apellido_Nombre", "")),
-                        str(r_ef.get("DNI", "")),
-                        str(r_ef.get("Turno_Modulo", r_ef.get("Puesto Asignado", ""))),
-                        str(r_ef.get("Marca_Temporal", "")),
+                        _obtener_valor_asist(r_ef, ["Jerarquía", "Jerarquia"]),
+                        _obtener_valor_asist(r_ef, ["Nombre y Apellido", "Apellido y Nombre", "Apellido_Nombre"]),
+                        _obtener_valor_asist(r_ef, ["DNI", "D.N.I."]),
+                        _obtener_valor_asist(r_ef, ["Puesto Asignado", "Turno_Modulo", "Turno / Módulo"]),
+                        _obtener_valor_asist(r_ef, ["Fecha Hora Fichaje", "Marca_Temporal", "Hora Firma"]),
                     ]
                     for (_, w_e), v_e in zip(cols_ef, vals_ef):
                         pdf.cell(w_e, 5.5, _ajustar_texto_celda(pdf, v_e, w_e), border=1, align="L")
@@ -1503,24 +1583,26 @@ def generar_pdf_consolidado(
         ]
 
         pdf.ln(3)
+        pdf.set_x(pdf.l_margin)
         pdf.set_fill_color(0, 51, 102)
         pdf.set_text_color(255, 255, 255)
         pdf.set_font("helvetica", "B", 9)
-        pdf.cell(0, 6.5, _texto_pdf_seguro("  DOCUMENTACIÓN RESPALDATORIA ADJUNTA"), ln=True, fill=True)
+        pdf.cell(ancho_util_pagina, 6.5, _texto_pdf_seguro("  DOCUMENTACIÓN RESPALDATORIA ADJUNTA"), ln=True, fill=True)
         pdf.set_text_color(0, 0, 0)
 
         for tit_doc, url_doc in docs_srv:
+            pdf.set_x(pdf.l_margin)
             pdf.set_fill_color(240, 244, 248)
             pdf.set_font("helvetica", "B", 8.5)
             pdf.cell(55, 6, _texto_pdf_seguro(f" {tit_doc}"), border=1, align="L", fill=True)
             pdf.set_font("helvetica", "", 8.5)
             if url_doc.startswith("http"):
                 pdf.set_text_color(0, 102, 204)
-                pdf.cell(222, 6, " [ Abrir documento en Google Drive ]", border=1, align="L", link=url_doc)
+                pdf.cell(ancho_util_pagina - 55, 6, " [ Abrir documento en Google Drive ]", border=1, align="L", link=url_doc)
                 pdf.set_text_color(0, 0, 0)
             else:
                 pdf.set_text_color(120, 120, 120)
-                pdf.cell(222, 6, " No adjuntado", border=1, align="L")
+                pdf.cell(ancho_util_pagina - 55, 6, " No adjuntado", border=1, align="L")
                 pdf.set_text_color(0, 0, 0)
             pdf.ln()
 
@@ -1537,7 +1619,7 @@ def generar_pdf_consolidado(
                 pdf.add_page()
                 pdf.set_font("helvetica", "B", 11)
                 pdf.set_text_color(0, 32, 96)
-                pdf.cell(0, 8, _texto_pdf_seguro(f"ANEXO {id_srv}: {tit_doc.upper()}"), ln=True, align="C")
+                pdf.cell(ancho_util_pagina, 8, _texto_pdf_seguro(f"ANEXO {id_srv}: {tit_doc.upper()}"), ln=True, align="C")
                 pdf.ln(3)
                 ancho_max = 265.0
                 alto_max = 175.0
@@ -1558,6 +1640,7 @@ def generar_pdf_consolidado(
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
+
 
 def _bloque_consolidado_ui(
     df_filtrado: pd.DataFrame,
