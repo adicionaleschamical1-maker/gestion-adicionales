@@ -970,6 +970,14 @@ def descargar_imagen_drive(url: str):
         logger.error(f"Error descargando imagen de Drive ({file_id}): {e}")
         return None
 
+def generar_url_asistencia_servicio(id_servicio: str) -> str:
+    base = str(URL_APPS_SCRIPT or "").strip()
+    id_limpio = str(id_servicio or "").strip()
+    if not base or not id_limpio:
+        return ""
+    sep = "&" if "?" in base else "?"
+    return f"{base}{sep}{urlencode({'id_servicio': id_limpio})}"
+
 def generar_url_liquidacion_qr(id_servicio: str) -> str:
     base = str(URL_APPS_SCRIPT or "").strip()
     id_limpio = str(id_servicio or "").strip()
@@ -1279,7 +1287,6 @@ def _obtener_valor_asist(fila_ef: pd.Series, candidatos: list) -> str:
             val = fila_ef.get(col)
             if val is not None and str(val).strip() != "" and str(val).strip().lower() != "nan":
                 return str(val).strip()
-    # Búsqueda insensible a mayúsculas/tildes si hiciera falta
     mapa_norm = {
         unicodedata.normalize("NFKD", str(c).strip().lower())
         .encode("latin-1", "ignore")
@@ -1312,7 +1319,7 @@ def generar_pdf_consolidado(
     pdf.set_auto_page_break(auto=True, margin=14)
     pdf.add_page()
 
-    ancho_util_pagina = pdf.w - pdf.l_margin - pdf.r_margin  # 277.0 mm en A4 Landscape
+    ancho_util_pagina = pdf.w - pdf.l_margin - pdf.r_margin
 
     pdf.set_fill_color(0, 32, 96)
     pdf.set_text_color(255, 255, 255)
@@ -1359,7 +1366,8 @@ def generar_pdf_consolidado(
 
     pdf.set_fill_color(240, 244, 248)
     pdf.set_text_color(0, 32, 96)
-    pdf.set_font("helvetica", "B", 8.5)
+    pdf.set
+    _font("helvetica", "B", 8.5)
     resumen_txt = (
         f"   Servicios: {total_servicios}   |   "
         f"Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} S)   |   "
@@ -1481,10 +1489,9 @@ def generar_pdf_consolidado(
 
         def fila_d(etq, val):
             ancho_etq = 48.0
-            ancho_val = ancho_util_pagina - ancho_etq  # 229.0 mm
+            ancho_val = ancho_util_pagina - ancho_etq
             txt_val = _texto_pdf_seguro(f" {val}")
             pdf.set_font("helvetica", "", 8.5)
-            # Calcular cuántas líneas ocupará el valor para sincronizar altura de ambas celdas
             lineas = pdf.multi_cell(ancho_val, 5.5, txt_val, split_only=True)
             num_lineas = max(1, len(lineas))
             alto_fila = num_lineas * 5.5
@@ -1640,7 +1647,6 @@ def generar_pdf_consolidado(
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-
 
 def _bloque_consolidado_ui(
     df_filtrado: pd.DataFrame,
@@ -2393,45 +2399,68 @@ def vista_colaborador():
     elif seccion_col == "📲 Enlaces":
         str_lit.subheader(f"Enlaces de Asistencia - {dep}")
         data = cargar_servicios_df()
-        col_enlace_real = next((c for c in data.columns if "Enlace Asistencia" in str(c)), COL_ENLACE_ASIST) if not data.empty else COL_ENLACE_ASIST
-        
-        if not data.empty and COL_DEP in data.columns and col_enlace_real in data.columns:
-            df_env_col = data[
-                (data[COL_DEP].astype(str).str.strip() == str(dep).strip()) & 
-                (data[col_enlace_real].astype(str).str.startswith("http"))
-            ]
+
+        if not data.empty and COL_DEP in data.columns:
+            df_env_col = data[data[COL_DEP].astype(str).str.strip() == str(dep).strip()].copy()
+
             if not df_env_col.empty:
-                rango_env_col = str_lit.date_input("📅 Filtrar enlaces por fecha (o rango):", value=[], key="rango_env_col")
+                rango_env_col = str_lit.date_input("📅 Filtrar servicios por fecha (o rango):", value=[], key="rango_env_col")
                 df_env_col = filtrar_por_rango_fecha(df_env_col, COL_FECHA, rango_env_col)
                 df_env_col = _ordenar_df_por_fecha_asc(df_env_col, COL_FECHA)
-                str_lit.dataframe(df_env_col[[COL_ID_SERV, COL_DEP, COL_TIPO_EV, COL_FECHA, col_enlace_real]], use_container_width=True)
 
-                opciones_env = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} ({r.get(COL_FECHA, '')})" for _, r in df_env_col.iterrows()]
-                sel_env = str_lit.selectbox("Seleccioná el evento para compartir el link:", options=opciones_env, key="sel_env_col")
-                
-                if sel_env:
-                    id_sel_env = sel_env.split(" | ")[0].strip()
-                    row_env = df_env_col[df_env_col[COL_ID_SERV].astype(str).str.strip() == id_sel_env].iloc[0]
-                    link_asist = str(row_env.get(col_enlace_real, "")).strip()
-                    link_liq_qr = generar_url_liquidacion_qr(id_sel_env)
-                    evento_nom = str(row_env.get(COL_TIPO_EV, "")).strip()
-                    fecha_ev = str(row_env.get(COL_FECHA, "")).strip()
-                    
-                    str_lit.markdown(f"**🔗 Link directo para el Jefe de Servicio:**")
-                    str_lit.code(link_asist, language="text")
-                    
-                    c_qr, c_wa = str_lit.columns([1, 2])
-                    with c_qr:
-                        qr_buf = generar_qr_bytes(link_liq_qr or link_asist)
-                        str_lit.image(qr_buf, caption="QR Liquidación (Escaneá con la cámara)", width=160)
-                    with c_wa:
-                        mensaje_wa = f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n📌 *Evento:* {evento_nom}\n📅 *Fecha:* {fecha_ev}\n🆔 *ID:* {id_sel_env}\n\nPor favor, ingresá al siguiente enlace para registrar el presente de los efectivos asignados:\n👉 {link_asist}"
-                        url_wa = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
-                        str_lit.markdown(f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Enviar Link por WhatsApp</a>", unsafe_allow_html=True)
+                if df_env_col.empty:
+                    str_lit.info("No hay servicios para el filtro de fecha seleccionado.")
+                else:
+                    cols_mostrar = [c for c in [COL_ID_SERV, COL_DEP, COL_TIPO_EV, COL_FECHA, COL_HORARIO] if c in df_env_col.columns]
+                    str_lit.dataframe(df_env_col[cols_mostrar], use_container_width=True)
+
+                    opciones_env = []
+                    mapa_env = {}
+                    for idx_r, (_, r) in enumerate(df_env_col.iterrows()):
+                        id_val = str(r.get(COL_ID_SERV, "")).strip()
+                        etq = f"{id_val} | {str(r.get(COL_TIPO_EV, 'Evento')).strip()} ({str(r.get(COL_FECHA, '')).strip()}) #{idx_r + 1}"
+                        opciones_env.append(etq)
+                        mapa_env[etq] = r
+
+                    sel_env = str_lit.selectbox(
+                        "Seleccioná 1 servicio para generar el enlace:",
+                        options=opciones_env,
+                        key="sel_env_col",
+                    )
+
+                    if sel_env and sel_env in mapa_env:
+                        row_env = mapa_env[sel_env]
+                        id_sel_env = str(row_env.get(COL_ID_SERV, "")).strip()
+                        link_asist = generar_url_asistencia_servicio(id_sel_env)
+                        link_liq_qr = generar_url_liquidacion_qr(id_sel_env)
+                        evento_nom = str(row_env.get(COL_TIPO_EV, "")).strip()
+                        fecha_ev = str(row_env.get(COL_FECHA, "")).strip()
+
+                        str_lit.markdown("**🔗 Enlace de Asistencia (DNI y firma en planilla):**")
+                        str_lit.code(link_asist, language="text")
+
+                        c_qr, c_wa = str_lit.columns([1, 2])
+                        with c_qr:
+                            qr_buf = generar_qr_bytes(link_liq_qr or link_asist)
+                            str_lit.image(qr_buf, caption="QR Liquidación (Escaneá con la cámara)", width=160)
+                        with c_wa:
+                            mensaje_wa = (
+                                f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n"
+                                f"📌 *Evento:* {evento_nom}\n"
+                                f"📅 *Fecha:* {fecha_ev}\n"
+                                f"🆔 *ID:* {id_sel_env}\n\n"
+                                f"Ingresá al siguiente enlace con tu DNI para registrar asistencia y firmar la planilla:\n"
+                                f"👉 {link_asist}"
+                            )
+                            url_wa = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
+                            str_lit.markdown(
+                                f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Compartir Enlace por WhatsApp</a>",
+                                unsafe_allow_html=True,
+                            )
             else:
-                str_lit.info("Aún no hay enlaces generados para tu dependencia. Deben ser aprobados primero por la Regional.")
+                str_lit.info("No hay servicios cargados para tu dependencia.")
         else:
-            str_lit.info("No hay enlaces disponibles.")
+            str_lit.info("No hay servicios disponibles.")
 
 # --- 2. VISTA OBSERVADOR (CENTRAL D-3 / REGIONAL) ---
 def vista_observador():
@@ -2809,46 +2838,70 @@ def vista_admin():
 
     elif seccion_adm == "📲 Enlaces":
         str_lit.subheader(f"Enlaces de Asistencia - {regional_filtro}")
-        col_enlace_real = next((c for c in data.columns if "Enlace Asistencia" in str(c)), COL_ENLACE_ASIST) if not data.empty else COL_ENLACE_ASIST
-        
-        if not data.empty and col_enlace_real in data.columns:
-            df_enviados = data[data[col_enlace_real].astype(str).str.startswith("http")]
-            if not df_enviados.empty:
-                c_e1, c_e2 = str_lit.columns(2)
-                with c_e1:
-                    deps_env = ["Todas"] + sorted([d for d in df_enviados[COL_DEP].astype(str).unique() if d.strip()])
-                    dep_env_sel = str_lit.selectbox("Filtrar por Dependencia:", deps_env, key="dep_env")
-                with c_e2:
-                    rango_fecha_env = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_env")
-                
-                df_filtrado_env = df_enviados if dep_env_sel == "Todas" else df_enviados[df_enviados[COL_DEP] == dep_env_sel]
-                df_filtrado_env = filtrar_por_rango_fecha(df_filtrado_env, COL_FECHA, rango_fecha_env)
-                df_filtrado_env = _ordenar_df_por_fecha_asc(df_filtrado_env, COL_FECHA)
 
-                str_lit.dataframe(df_filtrado_env[[COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, col_enlace_real]], use_container_width=True)
-                opciones_env = [f"{r.get(COL_ID_SERV, '')} | {r.get(COL_TIPO_EV, 'Evento')} - {r.get(COL_DEP, '')} ({r.get(COL_FECHA, '')})" for _, r in df_filtrado_env.iterrows()]
-                sel_env = str_lit.selectbox("Seleccioná el evento para compartir:", options=opciones_env, key="sel_env")
-                if sel_env:
-                    id_sel_env = sel_env.split(" | ")[0].strip()
-                    row_env = df_filtrado_env[df_filtrado_env[COL_ID_SERV].astype(str).str.strip() == id_sel_env].iloc[0]
-                    link_asist = str(row_env.get(col_enlace_real, "")).strip()
+        if not data.empty:
+            c_e1, c_e2 = str_lit.columns(2)
+            with c_e1:
+                deps_env = ["Todas"] + sorted([d for d in data[COL_DEP].astype(str).unique() if str(d).strip()])
+                dep_env_sel = str_lit.selectbox("Filtrar por Dependencia:", deps_env, key="dep_env")
+            with c_e2:
+                rango_fecha_env = str_lit.date_input("📅 Filtrar por fecha (o rango):", value=[], key="rango_env")
+
+            df_filtrado_env = data.copy() if dep_env_sel == "Todas" else data[data[COL_DEP].astype(str).str.strip() == str(dep_env_sel).strip()].copy()
+            df_filtrado_env = filtrar_por_rango_fecha(df_filtrado_env, COL_FECHA, rango_fecha_env)
+            df_filtrado_env = _ordenar_df_por_fecha_asc(df_filtrado_env, COL_FECHA)
+
+            if df_filtrado_env.empty:
+                str_lit.info("No hay servicios que coincidan con el filtro seleccionado.")
+            else:
+                cols_mostrar = [c for c in [COL_ID_SERV, COL_REGIONAL, COL_DEP, COL_TIPO_EV, COL_FECHA, COL_HORARIO] if c in df_filtrado_env.columns]
+                str_lit.dataframe(df_filtrado_env[cols_mostrar], use_container_width=True)
+
+                opciones_env = []
+                mapa_env = {}
+                for idx_r, (_, r) in enumerate(df_filtrado_env.iterrows()):
+                    id_val = str(r.get(COL_ID_SERV, "")).strip()
+                    etq = f"{id_val} | {str(r.get(COL_TIPO_EV, 'Evento')).strip()} - {str(r.get(COL_DEP, '')).strip()} ({str(r.get(COL_FECHA, '')).strip()}) #{idx_r + 1}"
+                    opciones_env.append(etq)
+                    mapa_env[etq] = r
+
+                sel_env = str_lit.selectbox(
+                    "Seleccioná 1 servicio para generar el enlace:",
+                    options=opciones_env,
+                    key="sel_env",
+                )
+
+                if sel_env and sel_env in mapa_env:
+                    row_env = mapa_env[sel_env]
+                    id_sel_env = str(row_env.get(COL_ID_SERV, "")).strip()
+                    link_asist = generar_url_asistencia_servicio(id_sel_env)
                     link_liq_qr = generar_url_liquidacion_qr(id_sel_env)
                     evento_nom = str(row_env.get(COL_TIPO_EV, "")).strip()
                     fecha_ev = str(row_env.get(COL_FECHA, "")).strip()
-                    
+
+                    str_lit.markdown("**🔗 Enlace de Asistencia (DNI y firma en planilla):**")
                     str_lit.code(link_asist, language="text")
+
                     c_qr, c_wa = str_lit.columns([1, 2])
                     with c_qr:
                         qr_buf = generar_qr_bytes(link_liq_qr or link_asist)
                         str_lit.image(qr_buf, caption="QR Liquidación (Escaneá con la cámara)", width=160)
                     with c_wa:
-                        mensaje_wa = f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n📌 *Evento:* {evento_nom}\n📅 *Fecha:* {fecha_ev}\n🆔 *ID:* {id_sel_env}\n\nPor favor, ingresá al siguiente enlace para registrar el presente de los efectivos asignados:\n👉 {link_asist}"
+                        mensaje_wa = (
+                            f"👮‍♂️ *POLICÍA DE LA RIOJA - ASISTENCIA DIGITAL*\n\n"
+                            f"📌 *Evento:* {evento_nom}\n"
+                            f"📅 *Fecha:* {fecha_ev}\n"
+                            f"🆔 *ID:* {id_sel_env}\n\n"
+                            f"Ingresá al siguiente enlace con tu DNI para registrar asistencia y firmar la planilla:\n"
+                            f"👉 {link_asist}"
+                        )
                         url_wa = f"https://api.whatsapp.com/send?text={requests.utils.quote(mensaje_wa)}"
-                        str_lit.markdown(f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Enviar Link por WhatsApp</a>", unsafe_allow_html=True)
-            else:
-                str_lit.info("Aún no se han generado enlaces de asistencia.")
+                        str_lit.markdown(
+                            f"<br><a href='{url_wa}' target='_blank' style='display:inline-block; background-color:#25D366; color:white; padding:12px 20px; border-radius:8px; text-decoration:none; font-weight:bold; font-size:15px;'>📲 Compartir Enlace por WhatsApp</a>",
+                            unsafe_allow_html=True,
+                        )
         else:
-            str_lit.info("Aún no se han generado enlaces de asistencia.")
+            str_lit.info("No hay servicios cargados.")
 
     elif seccion_adm == "📊 Asistencias":
         str_lit.subheader("Listado y Descarga de Asistencias")
