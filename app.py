@@ -1366,8 +1366,7 @@ def generar_pdf_consolidado(
 
     pdf.set_fill_color(240, 244, 248)
     pdf.set_text_color(0, 32, 96)
-    pdf.set
-    _font("helvetica", "B", 8.5)
+    pdf.set_font("helvetica", "B", 8.5)
     resumen_txt = (
         f"   Servicios: {total_servicios}   |   "
         f"Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} S)   |   "
