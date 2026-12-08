@@ -175,6 +175,8 @@ HOJA_PREDIOS = "Predios"
 PRECIO_JEFE_DEFAULT = 33000.0
 PRECIO_SUB_DEFAULT = 28000.0
 PRECIO_COMBUSTIBLE_DEFAULT = 2499.0
+PRECIO_NAFTA_DEFAULT = 2250.0
+PRECIO_CANON_RECURSO_DEFAULT = 17000.0
 HORAS_POR_MODULO = 4
 MAX_MODULOS_PERMITIDOS = 3
 TIMEOUT_HTTP = 30
@@ -239,6 +241,8 @@ def cargar_parametros_tarifas() -> dict:
         "precio_jefe": PRECIO_JEFE_DEFAULT,
         "precio_sub": PRECIO_SUB_DEFAULT,
         "precio_combustible": PRECIO_COMBUSTIBLE_DEFAULT,
+        "precio_nafta": PRECIO_NAFTA_DEFAULT,
+        "precio_canon_recurso": PRECIO_CANON_RECURSO_DEFAULT,
     }
     try:
         hoja = abrir_hoja(HOJA_CONFIG, ["clave", "valor"])
@@ -247,13 +251,19 @@ def cargar_parametros_tarifas() -> dict:
             v = row.get("valor", "")
             if k in params and str(v).strip() != "":
                 val_num = _parsear_monto(v, params[k])
-                if val_num > 0:
+                if val_num >= 0:
                     params[k] = val_num
     except Exception as e:
         logger.error(f"Error leyendo tarifas de Config: {e}")
     return params
 
-def guardar_parametros_tarifas(precio_jefe: float, precio_sub: float, precio_combustible: float) -> bool:
+def guardar_parametros_tarifas(
+    precio_jefe: float,
+    precio_sub: float,
+    precio_combustible: float,
+    precio_nafta: float = PRECIO_NAFTA_DEFAULT,
+    precio_canon_recurso: float = PRECIO_CANON_RECURSO_DEFAULT,
+) -> bool:
     try:
         hoja = abrir_hoja(HOJA_CONFIG, ["clave", "valor"])
         datos = hoja.get_all_values()
@@ -270,6 +280,8 @@ def guardar_parametros_tarifas(precio_jefe: float, precio_sub: float, precio_com
             "precio_jefe": float(precio_jefe),
             "precio_sub": float(precio_sub),
             "precio_combustible": float(precio_combustible),
+            "precio_nafta": float(precio_nafta),
+            "precio_canon_recurso": float(precio_canon_recurso),
         }
         for clave, val in nuevos.items():
             if clave in mapa_filas:
@@ -535,33 +547,72 @@ def _parsear_monto(valor, por_defecto: float = 0.0) -> float:
     except Exception:
         return por_defecto
 
-def calcular_monto_combustible(cant_moviles: int, km_recorridos: float, precio_litro: float) -> dict:
+def calcular_recursos_logisticos(
+    cant_moviles: int,
+    km_moviles: float,
+    precio_diesel: float,
+    cant_motos: int = 0,
+    km_motos: float = 0.0,
+    precio_nafta: float = 0.0,
+    modulos: int = 1,
+    precio_canon_modulo: float = PRECIO_CANON_RECURSO_DEFAULT,
+) -> dict:
     moviles = max(0, int(cant_moviles or 0))
-    km = max(0.0, float(km_recorridos or 0.0))
-    precio = max(0.0, float(precio_litro or 0.0))
+    km_mov = max(0.0, float(km_moviles or 0.0))
+    p_diesel = max(0.0, float(precio_diesel or 0.0))
 
-    litros_totales = moviles * (km / 5.0)
-    monto_combustible = litros_totales * precio
+    motos = max(0, int(cant_motos or 0))
+    km_mot = max(0.0, float(km_motos or 0.0))
+    p_nafta = max(0.0, float(precio_nafta or 0.0))
+
+    mods = max(1, int(modulos or 1))
+    p_canon = max(0.0, float(precio_canon_modulo or 0.0))
+
+    litros_diesel = moviles * (km_mov / 5.0)
+    monto_diesel = litros_diesel * p_diesel
+
+    litros_nafta = motos * (km_mot / 10.0)
+    monto_nafta = litros_nafta * p_nafta
+
+    total_unidades = moviles + motos
+    monto_canon = total_unidades * mods * p_canon
+    monto_combustible_solo = monto_diesel + monto_nafta
+    monto_recursos_total = monto_combustible_solo + monto_canon
 
     return {
         "cant_moviles": moviles,
-        "km_recorridos": km,
-        "precio_litro": precio,
-        "litros_totales": litros_totales,
-        "monto_combustible": monto_combustible,
+        "km_moviles": km_mov,
+        "precio_diesel": p_diesel,
+        "litros_diesel": litros_diesel,
+        "monto_diesel": monto_diesel,
+        "cant_motos": motos,
+        "km_motos": km_mot,
+        "precio_nafta": p_nafta,
+        "litros_nafta": litros_nafta,
+        "monto_nafta": monto_nafta,
+        "total_unidades": total_unidades,
+        "modulos": mods,
+        "precio_canon_modulo": p_canon,
+        "monto_canon": monto_canon,
+        "monto_combustible_solo": monto_combustible_solo,
+        "monto_recursos_total": monto_recursos_total,
     }
 
 def _obtener_desglose_economico(fila: pd.Series) -> dict:
     monto_total_hoja = _parsear_monto(fila.get("Monto Total", 0), 0.0)
     monto_comb = _parsear_monto(fila.get("Monto Combustible", 0), 0.0)
+    monto_canon = _parsear_monto(fila.get("Monto Canon Recursos", 0), 0.0)
     if "Monto Adicionales" in fila and str(fila.get("Monto Adicionales", "")).strip() != "":
         monto_adic = _parsear_monto(fila.get("Monto Adicionales"), 0.0)
     else:
-        monto_adic = max(0.0, monto_total_hoja - monto_comb)
-    total_unificado = monto_adic + monto_comb
+        monto_adic = max(0.0, monto_total_hoja - monto_comb - monto_canon)
+    total_recursos = monto_comb + monto_canon
+    total_unificado = monto_adic + total_recursos
     return {
         "adicionales": monto_adic,
-        "combustible": monto_comb,
+        "combustible_solo": monto_comb,
+        "canon": monto_canon,
+        "combustible": total_recursos,
         "total": total_unificado,
     }
 
@@ -696,10 +747,14 @@ def _agrupar_eventos_multidia_df(df: pd.DataFrame) -> pd.DataFrame:
             primera[COL_TIPO_EV] = " / ".join(dict.fromkeys(grupo[COL_TIPO_EV].astype(str).str.strip().tolist()))
             if COL_HORARIO in grupo.columns:
                 primera[COL_HORARIO] = " / ".join(dict.fromkeys(grupo[COL_HORARIO].astype(str).str.strip().tolist()))
-            for col_sum in ["Cant Jefes", "Cant Subalternos", "Cant Moviles", "Km Movil", "Litros Combustible", "Monto Adicionales", "Monto Combustible", "Monto Total"]:
+            for col_sum in [
+                "Cant Jefes", "Cant Subalternos", "Cant Moviles", "Km Movil", "Litros Combustible",
+                "Cant Motos", "Km Motos", "Litros Nafta", "Monto Canon Recursos",
+                "Monto Adicionales", "Monto Combustible", "Monto Total"
+            ]:
                 if col_sum in grupo.columns:
                     total_col = sum(_parsear_monto(v, 0.0) for v in grupo[col_sum])
-                    val_num = int(total_col) if col_sum in ("Cant Jefes", "Cant Subalternos", "Cant Moviles") else round(total_col, 2)
+                    val_num = int(total_col) if col_sum in ("Cant Jefes", "Cant Subalternos", "Cant Moviles", "Cant Motos") else round(total_col, 2)
                     primera[col_sum] = str(val_num)
             filas_unif.append(primera)
     return pd.DataFrame(filas_unif).reset_index(drop=True)
@@ -740,18 +795,40 @@ def _render_dias_y_recursos_evento(
         tarifas = cargar_parametros_tarifas()
     p_jefe = float(tarifas["precio_jefe"])
     p_sub = float(tarifas["precio_sub"])
-    p_comb_def = float(tarifas["precio_combustible"])
+    p_diesel_def = float(tarifas["precio_combustible"])
+    p_nafta_def = float(tarifas.get("precio_nafta", PRECIO_NAFTA_DEFAULT))
+    p_canon_def = float(tarifas.get("precio_canon_recurso", PRECIO_CANON_RECURSO_DEFAULT))
 
     str_lit.markdown("---")
-    str_lit.markdown("### ⛽ Tarifa de Combustible (Referencia)")
-    precio_litro = str_lit.number_input(
-        "Valor del combustible ($ / litro Infinia Diesel)",
-        min_value=0.0,
-        step=10.0,
-        value=p_comb_def,
-        format="%.2f",
-        key=f"{key_prefix}_precio_litro_{counter}",
-    )
+    with str_lit.expander("⛽ Tarifas de Recursos y Combustible (Valores de Referencia)", expanded=False):
+        ct_r1, ct_r2, ct_r3 = str_lit.columns(3)
+        with ct_r1:
+            precio_diesel = str_lit.number_input(
+                "Infinia Diesel ($/L - Móviles)",
+                min_value=0.0,
+                step=10.0,
+                value=p_diesel_def,
+                format="%.2f",
+                key=f"{key_prefix}_precio_diesel_{counter}",
+            )
+        with ct_r2:
+            precio_nafta = str_lit.number_input(
+                "Nafta Infinia ($/L - Motos)",
+                min_value=0.0,
+                step=10.0,
+                value=p_nafta_def,
+                format="%.2f",
+                key=f"{key_prefix}_precio_nafta_{counter}",
+            )
+        with ct_r3:
+            precio_canon = str_lit.number_input(
+                "Canon por Unidad ($ / mód. 4h)",
+                min_value=0.0,
+                step=500.0,
+                value=p_canon_def,
+                format="%.2f",
+                key=f"{key_prefix}_precio_canon_{counter}",
+            )
 
     dias_config = []
     for idx_dia in range(1, cant_dias + 1):
@@ -815,33 +892,79 @@ def _render_dias_y_recursos_evento(
 
         monto_adic_d = calcular_monto_total(jefes_d, subs_d, p_jefe, p_sub)
 
-        key_km_d = f"{key_prefix}_km_{idx_dia}_{counter}"
-        key_km_sync_d = f"{key_prefix}_km_sync_{idx_dia}_{counter}"
-        if km_sugerido > 0 and str_lit.session_state.get(key_km_sync_d) != km_sugerido:
-            str_lit.session_state[key_km_d] = float(km_sugerido)
-            str_lit.session_state[key_km_sync_d] = float(km_sugerido)
+        str_lit.markdown(f"**🚓 Asignación de Recursos Logísticos ({etiqueta_dia})**")
+        key_km_mov = f"{key_prefix}_km_mov_{idx_dia}_{counter}"
+        key_km_mot = f"{key_prefix}_km_mot_{idx_dia}_{counter}"
+        key_km_sync = f"{key_prefix}_km_sync_{idx_dia}_{counter}"
+        if km_sugerido > 0 and str_lit.session_state.get(key_km_sync) != km_sugerido:
+            str_lit.session_state[key_km_mov] = float(km_sugerido)
+            str_lit.session_state[key_km_mot] = float(km_sugerido)
+            str_lit.session_state[key_km_sync] = float(km_sugerido)
 
-        c_r1, c_r2 = str_lit.columns(2)
-        with c_r1:
-            mov_d = str_lit.number_input(
-                f"🚓 Móviles asignados ({etiqueta_dia})",
-                min_value=0,
-                step=1,
-                value=0,
-                key=f"{key_prefix}_mov_{idx_dia}_{counter}",
-            )
-        with c_r2:
-            km_d = str_lit.number_input(
-                f"🛣️ Km ida y vuelta ({etiqueta_dia})",
-                min_value=0.0,
-                step=1.0,
-                value=float(km_sugerido) if km_sugerido > 0 else 0.0,
-                format="%.1f",
-                key=key_km_d,
-            )
+        col_mov, col_mot = str_lit.columns(2)
+        with col_mov:
+            with str_lit.container(border=True):
+                str_lit.markdown("**🚙 Móviles (Camioneta / Auto)**")
+                str_lit.caption("Consumo: 1 L Infinia Diesel c/ 5 km")
+                mov_d = str_lit.number_input(
+                    f"Cant. Móviles ({etiqueta_dia})",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_mov_{idx_dia}_{counter}",
+                )
+                km_mov_d = str_lit.number_input(
+                    f"Km ida y vuelta Móvil ({etiqueta_dia})",
+                    min_value=0.0,
+                    step=1.0,
+                    value=float(km_sugerido) if km_sugerido > 0 else 0.0,
+                    format="%.1f",
+                    key=key_km_mov,
+                )
 
-        calc_comb_d = calcular_monto_combustible(mov_d, km_d, precio_litro)
-        subtotal_d = monto_adic_d + calc_comb_d["monto_combustible"]
+        with col_mot:
+            with str_lit.container(border=True):
+                str_lit.markdown("**🏍️ Motocicletas**")
+                str_lit.caption("Consumo: 1 L Nafta Infinia c/ 10 km")
+                mot_d = str_lit.number_input(
+                    f"Cant. Motos ({etiqueta_dia})",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_mot_{idx_dia}_{counter}",
+                )
+                km_mot_d = str_lit.number_input(
+                    f"Km ida y vuelta Moto ({etiqueta_dia})",
+                    min_value=0.0,
+                    step=1.0,
+                    value=float(km_sugerido) if km_sugerido > 0 else 0.0,
+                    format="%.1f",
+                    key=key_km_mot,
+                )
+
+        calc_rec_d = calcular_recursos_logisticos(
+            cant_moviles=mov_d,
+            km_moviles=km_mov_d,
+            precio_diesel=precio_diesel,
+            cant_motos=mot_d,
+            km_motos=km_mot_d,
+            precio_nafta=precio_nafta,
+            modulos=modulos_d,
+            precio_canon_modulo=precio_canon,
+        )
+        subtotal_d = monto_adic_d + calc_rec_d["monto_recursos_total"]
+
+        detalle_rec_txt = "Sin recursos logísticos"
+        if calc_rec_d["total_unidades"] > 0:
+            partes_u = []
+            if mov_d > 0:
+                partes_u.append(f"{mov_d} mov. ({calc_rec_d['litros_diesel']:.2f} L Diesel)")
+            if mot_d > 0:
+                partes_u.append(f"{mot_d} moto(s) ({calc_rec_d['litros_nafta']:.2f} L Nafta)")
+            detalle_rec_txt = (
+                f"Recursos: ${calc_rec_d['monto_recursos_total']:,.2f} "
+                f"[Comb: ${calc_rec_d['monto_combustible_solo']:,.2f} + Canon ({calc_rec_d['total_unidades']} u. × {modulos_d} mód.): ${calc_rec_d['monto_canon']:,.2f} | {' + '.join(partes_u)}]"
+            )
 
         str_lit.markdown(
             f"""
@@ -849,7 +972,7 @@ def _render_dias_y_recursos_evento(
                 <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">SUBTOTAL {etiqueta_dia.upper()} ({f_dia.strftime('%d/%m/%Y')})</div>
                 <div style="font-size: 1.1rem; font-weight: 700; color: #002060;">${subtotal_d:,.2f}</div>
                 <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
-                    Adicionales: ${monto_adic_d:,.2f} ({sum(jefes_d)} J / {sum(subs_d)} S) | Combustible: ${calc_comb_d['monto_combustible']:,.2f} ({mov_d} mov. / {km_d:.1f} km / {calc_comb_d['litros_totales']:.2f} L)
+                    Adicionales: ${monto_adic_d:,.2f} ({sum(jefes_d)} J / {sum(subs_d)} S) | {detalle_rec_txt}
                 </div>
             </div>
             """,
@@ -870,23 +993,36 @@ def _render_dias_y_recursos_evento(
                 "total_jefes": sum(jefes_d),
                 "total_subs": sum(subs_d),
                 "monto_adicionales": monto_adic_d,
-                "cant_moviles": calc_comb_d["cant_moviles"],
-                "km_recorridos": calc_comb_d["km_recorridos"],
-                "precio_litro": calc_comb_d["precio_litro"],
-                "litros_totales": calc_comb_d["litros_totales"],
-                "monto_combustible": calc_comb_d["monto_combustible"],
+                "cant_moviles": calc_rec_d["cant_moviles"],
+                "km_moviles": calc_rec_d["km_moviles"],
+                "precio_diesel": calc_rec_d["precio_diesel"],
+                "litros_diesel": calc_rec_d["litros_diesel"],
+                "monto_diesel": calc_rec_d["monto_diesel"],
+                "cant_motos": calc_rec_d["cant_motos"],
+                "km_motos": calc_rec_d["km_motos"],
+                "precio_nafta": calc_rec_d["precio_nafta"],
+                "litros_nafta": calc_rec_d["litros_nafta"],
+                "monto_nafta": calc_rec_d["monto_nafta"],
+                "total_unidades": calc_rec_d["total_unidades"],
+                "precio_canon_modulo": calc_rec_d["precio_canon_modulo"],
+                "monto_canon": calc_rec_d["monto_canon"],
+                "monto_combustible_solo": calc_rec_d["monto_combustible_solo"],
+                "monto_combustible": calc_rec_d["monto_recursos_total"],
                 "subtotal_dia": subtotal_d,
             }
         )
 
     total_adic = sum(d["monto_adicionales"] for d in dias_config)
-    total_comb = sum(d["monto_combustible"] for d in dias_config)
-    total_unificado = total_adic + total_comb
+    total_comb_solo = sum(d["monto_combustible_solo"] for d in dias_config)
+    total_canon = sum(d["monto_canon"] for d in dias_config)
+    total_recursos = sum(d["monto_combustible"] for d in dias_config)
+    total_unificado = total_adic + total_recursos
     total_jefes = sum(d["total_jefes"] for d in dias_config)
     total_subs = sum(d["total_subs"] for d in dias_config)
     total_moviles = sum(d["cant_moviles"] for d in dias_config)
-    total_km = sum(d["km_recorridos"] for d in dias_config)
-    total_litros = sum(d["litros_totales"] for d in dias_config)
+    total_motos = sum(d["cant_motos"] for d in dias_config)
+    total_litros_diesel = sum(d["litros_diesel"] for d in dias_config)
+    total_litros_nafta = sum(d["litros_nafta"] for d in dias_config)
 
     str_lit.markdown(
         f"""
@@ -894,7 +1030,7 @@ def _render_dias_y_recursos_evento(
             <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">💰 MONTO TOTAL UNIFICADO ({cant_dias} {'DÍAS' if cant_dias > 1 else 'DÍA'})</div>
             <div class="monto-total">${total_unificado:,.2f}</div>
             <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
-                Adicionales: ${total_adic:,.2f} | Combustible: ${total_comb:,.2f} | Efectivos: {total_jefes + total_subs} | Móviles: {total_moviles} ({total_litros:.2f} L)
+                Adicionales: ${total_adic:,.2f} | Combustible: ${total_comb_solo:,.2f} | Canon Recursos: ${total_canon:,.2f} | Efectivos: {total_jefes + total_subs} | Móviles: {total_moviles} | Motos: {total_motos}
             </div>
         </div>
         """,
@@ -903,15 +1039,20 @@ def _render_dias_y_recursos_evento(
 
     return {
         "dias": dias_config,
-        "precio_litro": precio_litro,
+        "precio_diesel": precio_diesel,
+        "precio_nafta": precio_nafta,
+        "precio_canon": precio_canon,
         "total_adicionales": total_adic,
-        "total_combustible": total_comb,
+        "total_combustible_solo": total_comb_solo,
+        "total_canon": total_canon,
+        "total_combustible": total_recursos,
         "total_unificado": total_unificado,
         "total_jefes": total_jefes,
         "total_subs": total_subs,
         "total_moviles": total_moviles,
-        "total_km": total_km,
-        "total_litros": total_litros,
+        "total_motos": total_motos,
+        "total_litros_diesel": total_litros_diesel,
+        "total_litros_nafta": total_litros_nafta,
     }
 
 def _construir_resumen_preview_evento(
@@ -931,10 +1072,18 @@ def _construir_resumen_preview_evento(
     lineas_dias = []
     for d in dias:
         etq_sub = f" ({d['subtipo']})" if d["subtipo"] else ""
+        rec_items = []
+        if d["cant_moviles"] > 0:
+            rec_items.append(f"{d['cant_moviles']} móvil(es) / {d['km_moviles']:.1f} km / {d['litros_diesel']:.2f} L Diesel")
+        if d["cant_motos"] > 0:
+            rec_items.append(f"{d['cant_motos']} moto(s) / {d['km_motos']:.1f} km / {d['litros_nafta']:.2f} L Nafta")
+        if d["total_unidades"] > 0:
+            rec_items.append(f"Canon {d['total_unidades']} u. × {d['modulos']} mód.: ${d['monto_canon']:,.2f}")
+        rec_str = (" | " + " + ".join(rec_items) + f" (Total Rec.: ${d['monto_combustible']:,.2f})") if rec_items else ""
+
         lineas_dias.append(
             f"• <b>Día {d['num_dia']} ({d['fecha_str']}){etq_sub}:</b> {d['horario_str']} | "
-            f"{d['total_jefes']} Jefes + {d['total_subs']} Subalt. (${d['monto_adicionales']:,.2f}) | "
-            f"{d['cant_moviles']} móvil(es) / {d['km_recorridos']:.1f} km / {d['litros_totales']:.2f} L (${d['monto_combustible']:,.2f})"
+            f"{d['total_jefes']} Jefes + {d['total_subs']} Subalt. (${d['monto_adicionales']:,.2f}){rec_str}"
         )
     bloque_dias_html = "<br>".join(lineas_dias)
     obs_txt = observaciones.strip() if observaciones and observaciones.strip() else "Sin observaciones"
@@ -949,7 +1098,8 @@ def _construir_resumen_preview_evento(
         f"{bloque_dias_html}<br>"
         f"<hr style='margin:6px 0; border:none; border-top:1px solid #fde68a;'>"
         f"<b>Subtotal Adicionales:</b> ${resumen_calc['total_adicionales']:,.2f} | "
-        f"<b>Subtotal Combustible:</b> ${resumen_calc['total_combustible']:,.2f}<br>"
+        f"<b>Combustible:</b> ${resumen_calc['total_combustible_solo']:,.2f} | "
+        f"<b>Canon Recursos:</b> ${resumen_calc['total_canon']:,.2f}<br>"
         f"<b>💰 MONTO TOTAL UNIFICADO:</b> <span style='color:#1e7e34; font-weight:700;'>${resumen_calc['total_unificado']:,.2f}</span><br>"
         f"<b>Observaciones:</b> {obs_txt}"
     )
@@ -1106,30 +1256,43 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     seccion_titulo("2. RECURSOS HUMANOS (MODULOS ASIGNADOS)")
 
     total_adic_evento = 0.0
-    total_comb_evento = 0.0
+    total_rec_evento = 0.0
+    total_canon_evento = 0.0
     total_jefes_ev = 0
     total_subs_ev = 0
     total_moviles_ev = 0
-    total_km_ev = 0.0
-    total_litros_ev = 0.0
+    total_km_mov_ev = 0.0
+    total_litros_diesel_ev = 0.0
+    total_motos_ev = 0
+    total_km_mot_ev = 0.0
+    total_litros_nafta_ev = 0.0
 
     for idx_dia, r_dia in enumerate(filas_evento, start=1):
-        adic_d, comb_d, _ = _montos_reales_fila(r_dia)
+        desg_d = _obtener_desglose_economico(r_dia)
+        adic_d = desg_d["adicionales"]
+        rec_d = desg_d["combustible"]
         total_adic_evento += adic_d
-        total_comb_evento += comb_d
+        total_rec_evento += rec_d
+        total_canon_evento += desg_d["canon"]
 
         j_d = int(_parsear_monto(r_dia.get("Cant Jefes", 0), 0))
         s_d = int(_parsear_monto(r_dia.get("Cant Subalternos", 0), 0))
         mov_d = int(_parsear_monto(r_dia.get("Cant Moviles", 0), 0))
-        km_d = _parsear_monto(r_dia.get("Km Movil", 0), 0.0)
+        km_mov_d = _parsear_monto(r_dia.get("Km Movil", 0), 0.0)
         lit_d = _parsear_monto(r_dia.get("Litros Combustible", 0), 0.0)
+        mot_d = int(_parsear_monto(r_dia.get("Cant Motos", 0), 0))
+        km_mot_d = _parsear_monto(r_dia.get("Km Motos", 0), 0.0)
+        lit_nafta_d = _parsear_monto(r_dia.get("Litros Nafta", 0), 0.0)
         mod_d = int(_parsear_monto(r_dia.get("Modulos", 1), 1))
 
         total_jefes_ev += j_d
         total_subs_ev += s_d
         total_moviles_ev += mov_d
-        total_km_ev += km_d
-        total_litros_ev += lit_d
+        total_km_mov_ev += km_mov_d
+        total_litros_diesel_ev += lit_d
+        total_motos_ev += mot_d
+        total_km_mot_ev += km_mot_d
+        total_litros_nafta_ev += lit_nafta_d
 
         id_dia_str = str(r_dia.get(COL_ID_SERV, id_base)).strip()
         fec_d = str(r_dia.get(COL_FECHA, "")).strip()
@@ -1157,36 +1320,41 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         f"${total_adic_evento:,.2f}",
     )
 
-    tiene_logistica = (total_moviles_ev > 0 or total_comb_evento > 0)
+    tiene_logistica = (total_moviles_ev > 0 or total_motos_ev > 0 or total_rec_evento > 0)
     num_sec = 3
 
     if tiene_logistica:
-        seccion_titulo(f"{num_sec}. RECURSOS LOGISTICOS (UNIDAD MOVIL Y COMBUSTIBLE)")
+        seccion_titulo(f"{num_sec}. RECURSOS LOGISTICOS (MOVILES, MOTOS Y COMBUSTIBLE)")
         num_sec += 1
-        if es_multidia:
-            for idx_dia, r_dia in enumerate(filas_evento, start=1):
-                _, comb_d, _ = _montos_reales_fila(r_dia)
-                mov_d = int(_parsear_monto(r_dia.get("Cant Moviles", 0), 0))
-                km_d = _parsear_monto(r_dia.get("Km Movil", 0), 0.0)
-                lit_d = _parsear_monto(r_dia.get("Litros Combustible", 0), 0.0)
-                if mov_d > 0 or comb_d > 0:
-                    fila_tabla(
-                        f"Dia {idx_dia} ({r_dia.get(COL_FECHA, '')})",
-                        f"{mov_d} movil(es) | {km_d:.1f} km",
-                        f"Consumo: {lit_d:.2f} L",
-                        f"${comb_d:,.2f}",
-                    )
-            fila_tabla("Total Moviles / Km", f"{total_moviles_ev} mov. | {total_km_ev:.1f} km", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
-        else:
-            fila_tabla("Moviles Asignados", f"{total_moviles_ev}", "Recorrido (ida y vuelta)", f"{total_km_ev:.1f} km")
-            fila_tabla("Consumo (1L / 5km)", f"{total_litros_ev:.2f} L Infinia Diesel", "Subtotal Combustible", f"${total_comb_evento:,.2f}")
+        if total_moviles_ev > 0:
+            fila_tabla(
+                "Moviles Asignados",
+                f"{total_moviles_ev} ({total_km_mov_ev:.1f} km)",
+                "Diesel (1L / 5km)",
+                f"{total_litros_diesel_ev:.2f} L Infinia Diesel",
+            )
+        if total_motos_ev > 0:
+            fila_tabla(
+                "Motos Asignadas",
+                f"{total_motos_ev} ({total_km_mot_ev:.1f} km)",
+                "Nafta (1L / 10km)",
+                f"{total_litros_nafta_ev:.2f} L Nafta Infinia",
+            )
+        if total_canon_evento > 0:
+            fila_tabla(
+                "Canon por Recursos",
+                f"{total_moviles_ev + total_motos_ev} unidad(es)",
+                "Subtotal Canon",
+                f"${total_canon_evento:,.2f}",
+            )
+        fila_completa("Subtotal Recursos y Combustible", f"${total_rec_evento:,.2f}")
 
     pdf.ln(2)
     pdf.set_font("helvetica", "B", 9.5)
     pdf.set_fill_color(232, 245, 233)
     lbl_total_pdf = " MONTO TOTAL UNIFICADO" if tiene_logistica else " MONTO TOTAL DEL SERVICIO"
     pdf.cell(65, 7, lbl_total_pdf, 1, 0, "L", True)
-    pdf.cell(125, 7, f" ${(total_adic_evento + total_comb_evento):,.2f}", 1, 1, "L", True)
+    pdf.cell(125, 7, f" ${(total_adic_evento + total_rec_evento):,.2f}", 1, 1, "L", True)
 
     seccion_titulo(f"{num_sec}. DATOS DE FACTURACION Y PAGO")
     num_sec += 1
@@ -1262,8 +1430,7 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-
-# --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
+    # --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
 def _texto_pdf_seguro(texto) -> str:
     if texto is None:
         return ""
@@ -1350,7 +1517,9 @@ def generar_pdf_consolidado(
     total_jefes = 0
     total_subs = 0
     total_moviles = 0
-    total_litros = 0.0
+    total_motos = 0
+    total_litros_diesel = 0.0
+    total_litros_nafta = 0.0
     total_adicionales = 0.0
     total_combustible = 0.0
     total_monto = 0.0
@@ -1358,7 +1527,9 @@ def generar_pdf_consolidado(
         total_jefes += int(_parsear_monto(r.get("Cant Jefes", 0), 0))
         total_subs += int(_parsear_monto(r.get("Cant Subalternos", 0), 0))
         total_moviles += int(_parsear_monto(r.get("Cant Moviles", 0), 0))
-        total_litros += _parsear_monto(r.get("Litros Combustible", 0), 0.0)
+        total_motos += int(_parsear_monto(r.get("Cant Motos", 0), 0))
+        total_litros_diesel += _parsear_monto(r.get("Litros Combustible", 0), 0.0)
+        total_litros_nafta += _parsear_monto(r.get("Litros Nafta", 0), 0.0)
         desglose = _obtener_desglose_economico(r)
         total_adicionales += desglose["adicionales"]
         total_combustible += desglose["combustible"]
@@ -1370,9 +1541,9 @@ def generar_pdf_consolidado(
     resumen_txt = (
         f"   Servicios: {total_servicios}   |   "
         f"Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} S)   |   "
-        f"Móviles: {total_moviles} ({total_litros:.1f} L)   |   "
+        f"Unidades: {total_moviles} mov / {total_motos} mot   |   "
         f"Adicionales: ${total_adicionales:,.2f}   |   "
-        f"Combustible: ${total_combustible:,.2f}   |   "
+        f"Recursos/Comb: ${total_combustible:,.2f}   |   "
         f"TOTAL GENERAL: ${total_monto:,.2f}"
     )
     pdf.cell(ancho_util_pagina, 7, _texto_pdf_seguro(resumen_txt), border=1, ln=True, align="C", fill=True)
@@ -1386,9 +1557,9 @@ def generar_pdf_consolidado(
         ("Predio / Lugar", 31, "L"),
         ("Horario", 25, "C"),
         ("Efect.", 17, "C"),
-        ("Mov/Lts", 20, "C"),
+        ("Unid/Comb", 20, "C"),
         ("Subt. Adic.", 23, "R"),
-        ("Subt. Comb.", 22, "R"),
+        ("Subt. Rec.", 22, "R"),
         ("Total Unif.", 31, "R"),
     ]
 
@@ -1422,10 +1593,19 @@ def generar_pdf_consolidado(
         j_num = int(_parsear_monto(row.get("Cant Jefes", 0), 0))
         s_num = int(_parsear_monto(row.get("Cant Subalternos", 0), 0))
         mov_num = int(_parsear_monto(row.get("Cant Moviles", 0), 0))
-        lit_num = _parsear_monto(row.get("Litros Combustible", 0), 0.0)
+        mot_num = int(_parsear_monto(row.get("Cant Motos", 0), 0))
+        lit_d_num = _parsear_monto(row.get("Litros Combustible", 0), 0.0)
+        lit_n_num = _parsear_monto(row.get("Litros Nafta", 0), 0.0)
         desglose = _obtener_desglose_economico(row)
 
-        mov_txt = f"{mov_num}m/{lit_num:.1f}L" if (mov_num > 0 or lit_num > 0) else "-"
+        if mov_num > 0 and mot_num > 0:
+            mov_txt = f"{mov_num}v/{mot_num}m"
+        elif mov_num > 0:
+            mov_txt = f"{mov_num}v/{lit_d_num:.0f}L"
+        elif mot_num > 0:
+            mov_txt = f"{mot_num}m/{lit_n_num:.0f}L"
+        else:
+            mov_txt = "-"
 
         valores = [
             str(row.get(COL_ID_SERV, "")),
@@ -1455,7 +1635,7 @@ def generar_pdf_consolidado(
     ancho_etiqueta = sum(w for _, w, _ in columnas_cfg[:6])
     pdf.cell(ancho_etiqueta, 6.5, _texto_pdf_seguro(f"TOTALES ({total_servicios} SERVICIOS)"), border=1, align="R", fill=True)
     pdf.cell(columnas_cfg[6][1], 6.5, f"{total_jefes}J/{total_subs}S", border=1, align="C", fill=True)
-    pdf.cell(columnas_cfg[7][1], 6.5, f"{total_moviles}m/{total_litros:.1f}L", border=1, align="C", fill=True)
+    pdf.cell(columnas_cfg[7][1], 6.5, f"{total_moviles}v/{total_motos}m", border=1, align="C", fill=True)
     pdf.cell(columnas_cfg[8][1], 6.5, f"${total_adicionales:,.2f}", border=1, align="R", fill=True)
     pdf.cell(columnas_cfg[9][1], 6.5, f"${total_combustible:,.2f}", border=1, align="R", fill=True)
     pdf.cell(columnas_cfg[10][1], 6.5, f"${total_monto:,.2f}", border=1, align="R", fill=True)
@@ -1524,11 +1704,19 @@ def generar_pdf_consolidado(
         cant_mov_row = int(_parsear_monto(row.get("Cant Moviles", 0), 0))
         km_mov_row = _parsear_monto(row.get("Km Movil", 0), 0.0)
         litros_row = _parsear_monto(row.get("Litros Combustible", 0), 0.0)
-        if cant_mov_row > 0 or desglose_row["combustible"] > 0:
-            fila_d(
-                "Recursos Logisticos",
-                f"Moviles: {cant_mov_row} | Km (ida y vuelta): {km_mov_row:.1f} | Litros: {litros_row:.2f} L  |  Subtotal Comb.: ${desglose_row['combustible']:,.2f}",
-            )
+        cant_mot_row = int(_parsear_monto(row.get("Cant Motos", 0), 0))
+        km_mot_row = _parsear_monto(row.get("Km Motos", 0), 0.0)
+        litros_nafta_row = _parsear_monto(row.get("Litros Nafta", 0), 0.0)
+        if cant_mov_row > 0 or cant_mot_row > 0 or desglose_row["combustible"] > 0:
+            partes_log = []
+            if cant_mov_row > 0:
+                partes_log.append(f"Moviles: {cant_mov_row} ({km_mov_row:.1f} km / {litros_row:.2f} L Diesel)")
+            if cant_mot_row > 0:
+                partes_log.append(f"Motos: {cant_mot_row} ({km_mot_row:.1f} km / {litros_nafta_row:.2f} L Nafta)")
+            if desglose_row["canon"] > 0:
+                partes_log.append(f"Canon: ${desglose_row['canon']:,.2f}")
+            partes_log.append(f"Subtotal Rec.: ${desglose_row['combustible']:,.2f}")
+            fila_d("Recursos Logisticos", "  |  ".join(partes_log))
         fila_d("MONTO TOTAL UNIFICADO", f"${desglose_row['total']:,.2f}   |   Estado: {row.get(COL_ESTADO_CENTRAL, '')}")
 
         obs_srv = str(row.get(COL_OBS, "")).strip()
@@ -2157,7 +2345,7 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
             str_lit.session_state[f"carga_fecha_2_{counter}"] = fecha_base_cal + datetime.timedelta(days=1)
 
     if cant_dias > 1:
-        str_lit.info("📅 Evento de 2 días: cada jornada tendrá su propio horario, efectivos y asignación de móviles, consolidándose en un único comprobante.")
+        str_lit.info("📅 Evento de 2 días: cada jornada tendrá su propio horario, efectivos y asignación de móviles/motos, consolidándose en un único comprobante.")
 
     c1, c2 = str_lit.columns(2)
     with c1:
@@ -2247,11 +2435,11 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
             return
 
         for d in dias_lista:
-            if d["cant_moviles"] > 0 and d["km_recorridos"] <= 0:
-                str_lit.error(f"Indicá la distancia total en kilómetros (ida y vuelta) para los móviles del Día {d['num_dia']}.")
+            if d["cant_moviles"] > 0 and d["km_moviles"] <= 0:
+                str_lit.error(f"Indicá los kilómetros (ida y vuelta) para los móviles del Día {d['num_dia']}.")
                 return
-            if d["km_recorridos"] > 0 and d["cant_moviles"] <= 0:
-                str_lit.error(f"Indicá la cantidad de móviles asignados para los kilómetros del Día {d['num_dia']}.")
+            if d["cant_motos"] > 0 and d["km_motos"] <= 0:
+                str_lit.error(f"Indicá los kilómetros (ida y vuelta) para las motocicletas del Día {d['num_dia']}.")
                 return
 
         with str_lit.spinner("Verificando duplicados y subiendo expediente a Google Drive..."):
@@ -2307,11 +2495,17 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                     "cant_jefes": d["total_jefes"],
                     "cant_subalternos": d["total_subs"],
                     "cant_moviles": d["cant_moviles"],
-                    "km_movil": d["km_recorridos"],
-                    "precio_litro_combustible": d["precio_litro"],
-                    "litros_combustible": round(d["litros_totales"], 2),
+                    "km_movil": d["km_moviles"],
+                    "precio_litro_combustible": d["precio_diesel"],
+                    "litros_combustible": round(d["litros_diesel"], 2),
+                    "cant_motos": d["cant_motos"],
+                    "km_motos": d["km_motos"],
+                    "precio_litro_nafta": d["precio_nafta"],
+                    "litros_nafta": round(d["litros_nafta"], 2),
+                    "precio_canon_recurso": d["precio_canon_modulo"],
+                    "monto_canon_recursos": round(d["monto_canon"], 2),
                     "monto_adicionales": d["monto_adicionales"],
-                    "monto_combustible": round(d["monto_combustible"], 2),
+                    "monto_combustible": round(d["monto_combustible_solo"], 2),
                     "monto_total": round(d["subtotal_dia"], 2),
                     "pagador": pag.strip(),
                     "cuil_pagador": cuil_pag.strip(),
@@ -2335,7 +2529,7 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                     errores_envio.append(f"{id_dia}: {res.get('message')}")
 
             if not errores_envio:
-                km_max_predio = max((d["km_recorridos"] for d in dias_lista if d["cant_moviles"] > 0), default=0.0)
+                km_max_predio = max((max(d["km_moviles"], d["km_motos"]) for d in dias_lista if (d["cant_moviles"] > 0 or d["cant_motos"] > 0)), default=0.0)
                 if km_max_predio > 0:
                     guardar_predio_frecuente(regional_fija, dependencia_fija, predio.strip(), km_max_predio)
 
@@ -2346,7 +2540,7 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                 registrar_auditoria(
                     nombre_efectivo,
                     "Creación de Servicio",
-                    f"ID: {id_base} | Días: {len(dias_lista)} | Evento: {tipo_ev.strip()} | Adic: ${resumen_dias_calc['total_adicionales']:,.2f} | Comb: ${resumen_dias_calc['total_combustible']:,.2f}",
+                    f"ID: {id_base} | Días: {len(dias_lista)} | Evento: {tipo_ev.strip()} | Adic: ${resumen_dias_calc['total_adicionales']:,.2f} | Rec: ${resumen_dias_calc['total_combustible']:,.2f}",
                 )
                 str_lit.session_state.form_counter += 1
                 str_lit.cache_data.clear()
@@ -2755,27 +2949,35 @@ def vista_admin():
                                 e_corg = str_lit.text_input("CUIL Organizador", value=str(row_sel.get("CUIL Organizador", "")), max_chars=11)
                                 e_cpag = str_lit.text_input("CUIL Pagador", value=str(row_sel.get("CUIL Pagador", "")), max_chars=11)
                             
-                            str_lit.markdown("**💰 Edición de Efectivos, Móviles y Montos**")
-                            c_em1, c_em2, c_em3 = str_lit.columns(3)
+                            str_lit.markdown("**💰 Edición de Efectivos, Móviles, Motos y Montos**")
+                            c_em1, c_em2, c_em3, c_em4 = str_lit.columns(4)
                             with c_em1:
                                 e_jefes = str_lit.number_input("Cant. Jefes", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Jefes", 0), 0)))
                             with c_em2:
                                 e_subs = str_lit.number_input("Cant. Subalternos", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Subalternos", 0), 0)))
                             with c_em3:
                                 e_moviles = str_lit.number_input("Cant. Móviles", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Moviles", 0), 0)))
+                            with c_em4:
+                                e_motos = str_lit.number_input("Cant. Motos", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Motos", 0), 0)))
 
                             desg_actual = _obtener_desglose_economico(row_sel)
-                            c_em4, c_em5, c_em6 = str_lit.columns(3)
-                            with c_em4:
-                                e_km = str_lit.number_input("Km Ida y Vuelta", min_value=0.0, value=_parsear_monto(row_sel.get("Km Movil", 0), 0.0), format="%.1f")
+                            c_em5, c_em6, c_em7, c_em8 = str_lit.columns(4)
                             with c_em5:
-                                e_monto_adic = str_lit.number_input("Monto Adicionales ($)", min_value=0.0, value=desg_actual["adicionales"], format="%.2f")
+                                e_km = str_lit.number_input("Km Móviles", min_value=0.0, value=_parsear_monto(row_sel.get("Km Movil", 0), 0.0), format="%.1f")
                             with c_em6:
-                                e_monto_comb = str_lit.number_input("Monto Combustible ($)", min_value=0.0, value=desg_actual["combustible"], format="%.2f")
+                                e_km_motos = str_lit.number_input("Km Motos", min_value=0.0, value=_parsear_monto(row_sel.get("Km Motos", 0), 0.0), format="%.1f")
+                            with c_em7:
+                                e_monto_adic = str_lit.number_input("Monto Adicionales ($)", min_value=0.0, value=desg_actual["adicionales"], format="%.2f")
+                            with c_em8:
+                                e_monto_comb = str_lit.number_input("Monto Recursos/Comb ($)", min_value=0.0, value=desg_actual["combustible"], format="%.2f")
 
                             e_monto_total_calc = e_monto_adic + e_monto_comb
                             e_litros_calc = round(e_moviles * (e_km / 5.0), 2)
-                            str_lit.caption(f"Litros estimados: **{e_litros_calc:.2f} L** | Monto Total Unificado: **${e_monto_total_calc:,.2f}**")
+                            e_litros_nafta_calc = round(e_motos * (e_km_motos / 10.0), 2)
+                            str_lit.caption(
+                                f"Diesel est.: **{e_litros_calc:.2f} L** | Nafta est.: **{e_litros_nafta_calc:.2f} L** | "
+                                f"Monto Total Unificado: **${e_monto_total_calc:,.2f}**"
+                            )
                             e_obs = str_lit.text_area("Observaciones", value=str(row_sel.get(COL_OBS, "")))
                             
                             str_lit.markdown("**📎 Reemplazar Documentación (Opcional)**")
@@ -2807,6 +3009,9 @@ def vista_admin():
                                         "cant_moviles": e_moviles,
                                         "km_movil": e_km,
                                         "litros_combustible": e_litros_calc,
+                                        "cant_motos": e_motos,
+                                        "km_motos": e_km_motos,
+                                        "litros_nafta": e_litros_nafta_calc,
                                         "monto_adicionales": e_monto_adic,
                                         "monto_combustible": e_monto_comb,
                                         "monto_total": e_monto_total_calc,
@@ -3005,21 +3210,32 @@ def vista_admin():
     elif seccion_adm == "⚙️ Config.":
         str_lit.subheader("Configuración Operativa y Usuarios")
 
-        str_lit.markdown("### 💰 Tarifas Vigentes de Servicios y Combustible")
+        str_lit.markdown("### 💰 Tarifas Vigentes de Servicios, Combustible y Recursos")
         if super_admin:
             tarifas_curr = cargar_parametros_tarifas()
             with str_lit.form("form_tarifas_config"):
-                ct1, ct2, ct3 = str_lit.columns(3)
+                ct1, ct2 = str_lit.columns(2)
                 with ct1:
                     val_jefe = str_lit.number_input("Módulo Oficial Jefe ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_jefe"]), format="%.2f")
                 with ct2:
                     val_sub = str_lit.number_input("Módulo Personal Subalterno ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_sub"]), format="%.2f")
+
+                ct3, ct4, ct5 = str_lit.columns(3)
                 with ct3:
-                    val_comb = str_lit.number_input("Infinia Diesel ($ / litro)", min_value=0.0, step=10.0, value=float(tarifas_curr["precio_combustible"]), format="%.2f")
+                    val_comb = str_lit.number_input("Infinia Diesel ($/L - Móviles)", min_value=0.0, step=10.0, value=float(tarifas_curr["precio_combustible"]), format="%.2f")
+                with ct4:
+                    val_nafta = str_lit.number_input("Nafta Infinia ($/L - Motos)", min_value=0.0, step=10.0, value=float(tarifas_curr["precio_nafta"]), format="%.2f")
+                with ct5:
+                    val_canon = str_lit.number_input("Canon Recurso / Módulo 4h ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_canon_recurso"]), format="%.2f")
+
                 if str_lit.form_submit_button("💾 Guardar Tarifas Actualizadas", use_container_width=True):
-                    if guardar_parametros_tarifas(val_jefe, val_sub, val_comb):
+                    if guardar_parametros_tarifas(val_jefe, val_sub, val_comb, val_nafta, val_canon):
                         str_lit.success("✅ Tarifas actualizadas y aplicadas en todo el sistema.")
-                        registrar_auditoria(nombre_efectivo, "Actualización de Tarifas", f"Jefe: ${val_jefe:,.2f} | Sub: ${val_sub:,.2f} | Comb: ${val_comb:,.2f}")
+                        registrar_auditoria(
+                            nombre_efectivo,
+                            "Actualización de Tarifas",
+                            f"Jefe: ${val_jefe:,.2f} | Sub: ${val_sub:,.2f} | Diesel: ${val_comb:,.2f} | Nafta: ${val_nafta:,.2f} | Canon: ${val_canon:,.2f}",
+                        )
                         str_lit.rerun()
                     else:
                         str_lit.error("No se pudieron guardar las tarifas en la pestaña Config.")
@@ -3027,7 +3243,10 @@ def vista_admin():
             tarifas_curr = cargar_parametros_tarifas()
             str_lit.info(
                 f"Tarifas globales vigentes: **Jefe:** ${tarifas_curr['precio_jefe']:,.2f} | "
-                f"**Subalterno:** ${tarifas_curr['precio_sub']:,.2f} | **Infinia Diesel:** ${tarifas_curr['precio_combustible']:,.2f}/L"
+                f"**Subalterno:** ${tarifas_curr['precio_sub']:,.2f} | "
+                f"**Infinia Diesel:** ${tarifas_curr['precio_combustible']:,.2f}/L | "
+                f"**Nafta Infinia:** ${tarifas_curr['precio_nafta']:,.2f}/L | "
+                f"**Canon Recurso:** ${tarifas_curr['precio_canon_recurso']:,.2f}/mód."
             )
 
         str_lit.markdown("---")
