@@ -1430,7 +1430,8 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
     return tmp_pdf.name
-    # --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
+
+# --- GENERADOR DE PDF CONSOLIDADO DE SERVICIOS (APROBADO Y FORMAL) ---
 def _texto_pdf_seguro(texto) -> str:
     if texto is None:
         return ""
@@ -2004,6 +2005,28 @@ def generar_reporte_html(
     col_nom = _buscar_col(df, ["Apellido_Nombre", "Apellido y Nombre", "Nombre", "Efectivo"])
     col_dni = _buscar_col(df, ["DNI", "Documento"])
     col_firma = _buscar_col(df, ["Firma_Base64", "Firma", "Firma_Digital", "Firma Digital", "Imagen_Firma", "Signature"])
+    col_resp_nom = _buscar_col(df, ["Responsable Evento", "Responsable_Evento", "Encargado Evento", "Responsable"])
+    col_resp_dni = _buscar_col(df, ["DNI Responsable", "DNI_Responsable", "Dni Encargado"])
+    col_resp_firma = _buscar_col(df, ["Firma Responsable", "Firma_Responsable", "Firma Encargado"])
+
+    resp_nombre_val = ""
+    resp_dni_val = ""
+    resp_firma_src = ""
+    for _, r_chk in df.iterrows():
+        if not resp_nombre_val and col_resp_nom:
+            v = str(r_chk.get(col_resp_nom, "")).strip()
+            if v and v.lower() not in ("nan", "none"):
+                resp_nombre_val = v
+        if not resp_dni_val and col_resp_dni:
+            v = str(r_chk.get(col_resp_dni, "")).strip()
+            if v and v.lower() not in ("nan", "none"):
+                resp_dni_val = v
+        if not resp_firma_src and col_resp_firma:
+            v = str(r_chk.get(col_resp_firma, "")).strip()
+            if v and v.lower() not in ("nan", "none"):
+                resp_firma_src = _resolver_src_firma(v)
+        if resp_nombre_val and resp_dni_val and resp_firma_src:
+            break
 
     if col_turno:
         df["_cat_mod"] = df[col_turno].apply(_clasificar_modulo_asistencia)
@@ -2132,18 +2155,25 @@ def generar_reporte_html(
     if not df_otros.empty:
         html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>ASISTENCIA REGISTRADA - {len(df_otros)} efectivo(s)</div>{armar_tabla(df_otros, 'OTRO')}</div>"
 
-    html += """
+    resp_nom_html = resp_nombre_val if resp_nombre_val else "________________________________________"
+    resp_dni_html = resp_dni_val if resp_dni_val else "____________________________"
+    if resp_firma_src:
+        resp_caja_firma = f"<img src='{resp_firma_src}' alt='Firma Encargado' style='max-height: 62px; max-width: 240px; object-fit: contain; display: block; margin: 0 auto;' />"
+    else:
+        resp_caja_firma = ""
+
+    html += f"""
     <div style='margin-top: 26px; border: 1.5px solid #002060; border-radius: 8px; padding: 16px 20px; background: #f8fafc; page-break-inside: avoid;'>
         <div style='font-weight: bold; color: #002060; font-size: 13px; text-transform: uppercase; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px; margin-bottom: 16px;'>
             Conformidad del Encargado del Evento / Servicio
         </div>
         <div style='display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap;'>
             <div style='flex: 1.4; min-width: 220px; font-size: 13px; line-height: 2.2;'>
-                <div><b>Apellido y Nombre Completo:</b> ________________________________________</div>
-                <div><b>D.N.I. N°:</b> ____________________________</div>
+                <div><b>Apellido y Nombre Completo:</b> {resp_nom_html}</div>
+                <div><b>D.N.I. N°:</b> {resp_dni_html}</div>
             </div>
             <div style='flex: 1; min-width: 200px; text-align: center;'>
-                <div style='height: 68px; border: 1px dashed #64748b; border-radius: 6px; background: #ffffff; margin-bottom: 6px;'></div>
+                <div style='height: 68px; border: 1px dashed #64748b; border-radius: 6px; background: #ffffff; margin-bottom: 6px; display: flex; align-items: center; justify-content: center;'>{resp_caja_firma}</div>
                 <div style='font-size: 12px; font-weight: bold; color: #334155;'>Firma y Aclaración del Encargado del Evento</div>
             </div>
         </div>
@@ -2224,22 +2254,24 @@ def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
     return nombre_final, cuil_final, dni_final
 
 # --- GESTIÓN DE ACCESO ---
-def _obtener_clave_usuario(fila_usuario: pd.Series) -> str:
-    candidatos = [
-        "clave personal",
-        "clave_personal",
-        "clavepersonal",
-        "clave",
-        "password",
-        "contraseña",
-        "contrasena",
-    ]
-    for col in candidatos:
+def _obtener_claves_usuario(fila_usuario: pd.Series) -> tuple[str, str]:
+    clave_personal = ""
+    for col in ["clave personal", "clave_personal", "clavepersonal"]:
         if col in fila_usuario.index:
             val = str(fila_usuario.get(col, "")).strip()
             if val and val.lower() not in ("nan", "none"):
-                return val
-    return ""
+                clave_personal = val
+                break
+
+    clave_provisoria = ""
+    for col in ["clave", "password", "contraseña", "contrasena"]:
+        if col in fila_usuario.index:
+            val = str(fila_usuario.get(col, "")).strip()
+            if val and val.lower() not in ("nan", "none"):
+                clave_provisoria = val
+                break
+
+    return clave_personal, clave_provisoria
 
 def vista_login():
     c1, c2, c3 = str_lit.columns([1, 1.4, 1])
@@ -2296,17 +2328,23 @@ def vista_login():
                         str_lit.session_state.rol = rol_norm
                         str_lit.session_state.nombre_apellido = nombre_real
 
-                        clave_guardada = _obtener_clave_usuario(u)
-                        if not clave_guardada:
-                            str_lit.session_state.cambio_clave_requerido = True
-                            str_lit.rerun()
-                        elif pwd.strip() == clave_guardada:
-                            str_lit.session_state.autenticado = True
-                            str_lit.query_params["sid"] = f"{dni.strip()}:{_generar_token_sesion(dni.strip())}"
-                            registrar_auditoria(nombre_real, "Inicio de Sesión", f"Rol: {rol_norm} | {str_lit.session_state.dependencia}")
-                            str_lit.rerun()
+                        clave_personal, clave_provisoria = _obtener_claves_usuario(u)
+                        pwd_ingresada = pwd.strip()
+
+                        if clave_personal:
+                            if pwd_ingresada == clave_personal:
+                                str_lit.session_state.autenticado = True
+                                str_lit.query_params["sid"] = f"{dni.strip()}:{_generar_token_sesion(dni.strip())}"
+                                registrar_auditoria(nombre_real, "Inicio de Sesión", f"Rol: {rol_norm} | {str_lit.session_state.dependencia}")
+                                str_lit.rerun()
+                            else:
+                                str_lit.error("Contraseña incorrecta.")
                         else:
-                            str_lit.error("Contraseña incorrecta.")
+                            if not clave_provisoria or pwd_ingresada == clave_provisoria:
+                                str_lit.session_state.cambio_clave_requerido = True
+                                str_lit.rerun()
+                            else:
+                                str_lit.error("Contraseña provisoria incorrecta.")
 
 # --- FORMULARIO REUTILIZABLE DE CARGA ---
 def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre_efectivo):
