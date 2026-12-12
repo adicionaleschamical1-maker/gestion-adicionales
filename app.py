@@ -151,6 +151,22 @@ str_lit.markdown("""
         color: #1e293b;
     }
     
+    .turno-banner {
+        padding: 7px 12px;
+        border-radius: 6px;
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 0.85rem;
+        letter-spacing: 0.4px;
+        margin-bottom: 4px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .turno-triple { background: #8B0000; }
+    .turno-doble  { background: #003366; }
+    .turno-simple { background: #1e7e34; }
+    
     div[data-testid="stNotification"] {
         padding: 10px 12px;
         border-radius: 8px;
@@ -900,66 +916,85 @@ def _render_dias_y_recursos_evento(
         nombre_srv_max = _nombre_tipo_servicio_max(modulos_d)
         str_lit.info(f"⏱️ **{etiqueta_dia}:** {horas_d:.1f} hs — Hasta **{nombre_srv_max}**")
 
-        # Selección de efectivos ordenada de mayor a menor (Triple -> Doble -> Simple)
+        # Selección de efectivos diferenciada en tarjetas visuales por turno (Triple -> Doble -> Simple)
+        str_lit.markdown(f"**👮‍♂️ Asignación de Efectivos por Modalidad{sufijo_campo}**")
         jefes_triple = subs_triple = 0
         jefes_doble = subs_doble = 0
         jefes_simple = subs_simple = 0
 
         if modulos_d >= 3:
-            c_t1, c_t2 = str_lit.columns(2)
-            with c_t1:
-                jefes_triple = int(str_lit.number_input(
-                    f"Jefe Triple (12h){sufijo_campo}",
-                    min_value=0,
-                    step=1,
-                    value=0,
-                    key=f"{key_prefix}_j_triple_{idx_dia}_{counter}",
-                ))
-            with c_t2:
-                subs_triple = int(str_lit.number_input(
-                    f"Convencional Triple (12h){sufijo_campo}",
-                    min_value=0,
-                    step=1,
-                    value=0,
-                    key=f"{key_prefix}_s_triple_{idx_dia}_{counter}",
-                ))
+            with str_lit.container(border=True):
+                str_lit.markdown(
+                    "<div class='turno-banner turno-triple'><span>🔴 SERVICIO TRIPLE (12 HORAS)</span><span>3 Módulos</span></div>",
+                    unsafe_allow_html=True,
+                )
+                str_lit.caption("Efectivos que cubren las 12 horas completas.")
+                c_t1, c_t2 = str_lit.columns(2)
+                with c_t1:
+                    jefes_triple = int(str_lit.number_input(
+                        f"Oficial Jefe — Triple (12h){sufijo_campo}",
+                        min_value=0,
+                        step=1,
+                        value=0,
+                        key=f"{key_prefix}_j_triple_{idx_dia}_{counter}",
+                    ))
+                with c_t2:
+                    subs_triple = int(str_lit.number_input(
+                        f"Convencional — Triple (12h){sufijo_campo}",
+                        min_value=0,
+                        step=1,
+                        value=0,
+                        key=f"{key_prefix}_s_triple_{idx_dia}_{counter}",
+                    ))
 
         if modulos_d >= 2:
-            c_d1, c_d2 = str_lit.columns(2)
-            with c_d1:
-                jefes_doble = int(str_lit.number_input(
-                    f"Jefe Doble (8h){sufijo_campo}",
-                    min_value=0,
-                    step=1,
-                    value=0,
-                    key=f"{key_prefix}_j_doble_{idx_dia}_{counter}",
-                ))
-            with c_d2:
-                subs_doble = int(str_lit.number_input(
-                    f"Convencional Doble (8h){sufijo_campo}",
-                    min_value=0,
-                    step=1,
-                    value=0,
-                    key=f"{key_prefix}_s_doble_{idx_dia}_{counter}",
-                ))
+            with str_lit.container(border=True):
+                str_lit.markdown(
+                    "<div class='turno-banner turno-doble'><span>🔵 SERVICIO DOBLE (8 HORAS)</span><span>2 Módulos</span></div>",
+                    unsafe_allow_html=True,
+                )
+                str_lit.caption("Efectivos que cubren turno doble de 8 horas.")
+                c_d1, c_d2 = str_lit.columns(2)
+                with c_d1:
+                    jefes_doble = int(str_lit.number_input(
+                        f"Oficial Jefe — Doble (8h){sufijo_campo}",
+                        min_value=0,
+                        step=1,
+                        value=0,
+                        key=f"{key_prefix}_j_doble_{idx_dia}_{counter}",
+                    ))
+                with c_d2:
+                    subs_doble = int(str_lit.number_input(
+                        f"Convencional — Doble (8h){sufijo_campo}",
+                        min_value=0,
+                        step=1,
+                        value=0,
+                        key=f"{key_prefix}_s_doble_{idx_dia}_{counter}",
+                    ))
 
-        c_s1, c_s2 = str_lit.columns(2)
-        with c_s1:
-            jefes_simple = int(str_lit.number_input(
-                f"Jefe Simple (4h){sufijo_campo}",
-                min_value=0,
-                step=1,
-                value=0,
-                key=f"{key_prefix}_j_simple_{idx_dia}_{counter}",
-            ))
-        with c_s2:
-            subs_simple = int(str_lit.number_input(
-                f"Convencional Simple (4h){sufijo_campo}",
-                min_value=0,
-                step=1,
-                value=0,
-                key=f"{key_prefix}_s_simple_{idx_dia}_{counter}",
-            ))
+        with str_lit.container(border=True):
+            str_lit.markdown(
+                "<div class='turno-banner turno-simple'><span>🟢 SERVICIO SIMPLE (4 HORAS)</span><span>1 Módulo</span></div>",
+                unsafe_allow_html=True,
+            )
+            str_lit.caption("Efectivos que cubren un solo módulo de 4 horas.")
+            c_s1, c_s2 = str_lit.columns(2)
+            with c_s1:
+                jefes_simple = int(str_lit.number_input(
+                    f"Oficial Jefe — Simple (4h){sufijo_campo}",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_j_simple_{idx_dia}_{counter}",
+                ))
+            with c_s2:
+                subs_simple = int(str_lit.number_input(
+                    f"Convencional — Simple (4h){sufijo_campo}",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_s_simple_{idx_dia}_{counter}",
+                ))
 
         # Índice 0 = Simple (x1), Índice 1 = Doble (x2), Índice 2 = Triple (x3)
         jefes_d = [jefes_simple, jefes_doble, jefes_triple]
@@ -1229,7 +1264,6 @@ def extraer_imagenes_adjunto_drive(url: str, max_paginas_pdf: int = 3) -> list[I
     if not raw_bytes:
         return []
 
-    # Detectar si el archivo descargado es un PDF (%PDF)
     if raw_bytes[:5] == b"%PDF-" and fitz is not None:
         imagenes_pdf = []
         try:
@@ -1244,7 +1278,6 @@ def extraer_imagenes_adjunto_drive(url: str, max_paginas_pdf: int = 3) -> list[I
             logger.error(f"Error renderizando PDF adjunto a imagen: {e}")
         return imagenes_pdf
 
-    # Si no es PDF, intentar abrir como imagen estándar
     try:
         img = Image.open(BytesIO(raw_bytes))
         if img.mode in ("RGBA", "P", "LA"):
@@ -2518,8 +2551,16 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
 
     str_lit.markdown("---")
     org, cuil_org, _ = render_autocompletado_persona("org", "👤 Datos del Organizador del Evento", df_org, counter)
-    str_lit.markdown("---")
-    pag, cuil_pag, _ = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago", df_pag, counter)
+    mismo_pagador = str_lit.checkbox(
+        "¿El organizador es el mismo que efectúa el pago?",
+        value=True,
+        key=f"mismo_pag_{counter}",
+    )
+    if mismo_pagador:
+        pag, cuil_pag = org, cuil_org
+    else:
+        str_lit.markdown("---")
+        pag, cuil_pag, _ = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago", df_pag, counter)
     str_lit.markdown("---")
 
     resumen_dias_calc = _render_dias_y_recursos_evento(
