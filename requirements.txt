@@ -1,9 +1,10 @@
 streamlit
 pandas
 gspread
+google-auth
 google-api-python-client
 requests
+qrcode[pil]
 fpdf2
 Pillow
-openpyxl
-qrcode[pil]
+PyMuPDF
