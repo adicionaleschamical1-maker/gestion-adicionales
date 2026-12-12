@@ -536,6 +536,13 @@ def calcular_monto_total(jefes_por_mod: list, subs_por_mod: list, precio_jefe: f
         p_j, p_s = float(precio_jefe), float(precio_sub)
     return sum(((j * p_j) + (s * p_s)) * i for i, (j, s) in enumerate(zip(jefes_por_mod, subs_por_mod), start=1))
 
+def _nombre_tipo_servicio_max(modulos: int) -> str:
+    if modulos >= 3:
+        return "Servicio Triple (12h)"
+    if modulos == 2:
+        return "Servicio Doble (8h)"
+    return "Servicio Simple (4h)"
+
 def _parsear_monto(valor, por_defecto: float = 0.0) -> float:
     if valor is None or valor == "":
         return por_defecto
@@ -748,13 +755,24 @@ def _agrupar_eventos_multidia_df(df: pd.DataFrame) -> pd.DataFrame:
             if COL_HORARIO in grupo.columns:
                 primera[COL_HORARIO] = " / ".join(dict.fromkeys(grupo[COL_HORARIO].astype(str).str.strip().tolist()))
             for col_sum in [
-                "Cant Jefes", "Cant Subalternos", "Cant Moviles", "Km Movil", "Litros Combustible",
+                "Cant Jefes", "Cant Subalternos",
+                "Jefes Simples", "Subalternos Simples",
+                "Jefes Dobles", "Subalternos Dobles",
+                "Jefes Triples", "Subalternos Triples",
+                "Cant Moviles", "Km Movil", "Litros Combustible",
                 "Cant Motos", "Km Motos", "Litros Nafta", "Monto Canon Recursos",
                 "Monto Adicionales", "Monto Combustible", "Monto Total"
             ]:
                 if col_sum in grupo.columns:
                     total_col = sum(_parsear_monto(v, 0.0) for v in grupo[col_sum])
-                    val_num = int(total_col) if col_sum in ("Cant Jefes", "Cant Subalternos", "Cant Moviles", "Cant Motos") else round(total_col, 2)
+                    cols_enteras = (
+                        "Cant Jefes", "Cant Subalternos",
+                        "Jefes Simples", "Subalternos Simples",
+                        "Jefes Dobles", "Subalternos Dobles",
+                        "Jefes Triples", "Subalternos Triples",
+                        "Cant Moviles", "Cant Motos"
+                    )
+                    val_num = int(total_col) if col_sum in cols_enteras else round(total_col, 2)
                     primera[col_sum] = str(val_num)
             filas_unif.append(primera)
     return pd.DataFrame(filas_unif).reset_index(drop=True)
@@ -866,30 +884,73 @@ def _render_dias_y_recursos_evento(
             )
 
         horas_d, modulos_d = calcular_monto_y_modulos(h_ini_dia, h_fin_dia)
-        str_lit.info(f"⏱️ **{etiqueta_dia}:** {horas_d:.1f} hs ({modulos_d} módulo/s de 4 hs)")
+        nombre_srv_max = _nombre_tipo_servicio_max(modulos_d)
+        str_lit.info(f"⏱️ **{etiqueta_dia}:** {horas_d:.1f} hs — Hasta **{nombre_srv_max}**")
 
-        jefes_d, subs_d = [], []
-        for m in range(1, modulos_d + 1):
-            c_m1, c_m2 = str_lit.columns(2)
-            with c_m1:
-                j_m = str_lit.number_input(
-                    f"Jefes Mód. {m} ({etiqueta_dia})",
+        # Selección de efectivos ordenada de mayor a menor (Triple -> Doble -> Simple)
+        jefes_triple = subs_triple = 0
+        jefes_doble = subs_doble = 0
+        jefes_simple = subs_simple = 0
+
+        if modulos_d >= 3:
+            c_t1, c_t2 = str_lit.columns(2)
+            with c_t1:
+                jefes_triple = int(str_lit.number_input(
+                    f"Jefe Triple (12h) ({etiqueta_dia})",
                     min_value=0,
                     step=1,
                     value=0,
-                    key=f"{key_prefix}_j_{idx_dia}_{m}_{counter}",
-                )
-            with c_m2:
-                s_m = str_lit.number_input(
-                    f"Subalt. Mód. {m} ({etiqueta_dia})",
+                    key=f"{key_prefix}_j_triple_{idx_dia}_{counter}",
+                ))
+            with c_t2:
+                subs_triple = int(str_lit.number_input(
+                    f"Convencional Triple (12h) ({etiqueta_dia})",
                     min_value=0,
                     step=1,
                     value=0,
-                    key=f"{key_prefix}_s_{idx_dia}_{m}_{counter}",
-                )
-            jefes_d.append(j_m)
-            subs_d.append(s_m)
+                    key=f"{key_prefix}_s_triple_{idx_dia}_{counter}",
+                ))
 
+        if modulos_d >= 2:
+            c_d1, c_d2 = str_lit.columns(2)
+            with c_d1:
+                jefes_doble = int(str_lit.number_input(
+                    f"Jefe Doble (8h) ({etiqueta_dia})",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_j_doble_{idx_dia}_{counter}",
+                ))
+            with c_d2:
+                subs_doble = int(str_lit.number_input(
+                    f"Convencional Doble (8h) ({etiqueta_dia})",
+                    min_value=0,
+                    step=1,
+                    value=0,
+                    key=f"{key_prefix}_s_doble_{idx_dia}_{counter}",
+                ))
+
+        c_s1, c_s2 = str_lit.columns(2)
+        with c_s1:
+            jefes_simple = int(str_lit.number_input(
+                f"Jefe Simple (4h) ({etiqueta_dia})",
+                min_value=0,
+                step=1,
+                value=0,
+                key=f"{key_prefix}_j_simple_{idx_dia}_{counter}",
+            ))
+        with c_s2:
+            subs_simple = int(str_lit.number_input(
+                f"Convencional Simple (4h) ({etiqueta_dia})",
+                min_value=0,
+                step=1,
+                value=0,
+                key=f"{key_prefix}_s_simple_{idx_dia}_{counter}",
+            ))
+
+        # Índice 0 = Simple (x1), Índice 1 = Doble (x2), Índice 2 = Triple (x3)
+        jefes_d = [jefes_simple, jefes_doble, jefes_triple]
+        subs_d = [subs_simple, subs_doble, subs_triple]
         monto_adic_d = calcular_monto_total(jefes_d, subs_d, p_jefe, p_sub)
 
         str_lit.markdown(f"**🚓 Asignación de Recursos Logísticos ({etiqueta_dia})**")
@@ -966,13 +1027,22 @@ def _render_dias_y_recursos_evento(
                 f"[Comb: ${calc_rec_d['monto_combustible_solo']:,.2f} + Canon ({calc_rec_d['total_unidades']} u. × {modulos_d} mód.): ${calc_rec_d['monto_canon']:,.2f} | {' + '.join(partes_u)}]"
             )
 
+        partes_ef_txt = []
+        if (jefes_triple + subs_triple) > 0:
+            partes_ef_txt.append(f"Triple: {jefes_triple} J / {subs_triple} Conv.")
+        if (jefes_doble + subs_doble) > 0:
+            partes_ef_txt.append(f"Doble: {jefes_doble} J / {subs_doble} Conv.")
+        if (jefes_simple + subs_simple) > 0:
+            partes_ef_txt.append(f"Simple: {jefes_simple} J / {subs_simple} Conv.")
+        detalle_ef_str = " | ".join(partes_ef_txt) if partes_ef_txt else "0 efectivos"
+
         str_lit.markdown(
             f"""
             <div class="monto-box" style="margin-top: 6px; margin-bottom: 8px; border-left-color: #003366;">
                 <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">SUBTOTAL {etiqueta_dia.upper()} ({f_dia.strftime('%d/%m/%Y')})</div>
                 <div style="font-size: 1.1rem; font-weight: 700; color: #002060;">${subtotal_d:,.2f}</div>
                 <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
-                    Adicionales: ${monto_adic_d:,.2f} ({sum(jefes_d)} J / {sum(subs_d)} S) | {detalle_rec_txt}
+                    Adicionales: ${monto_adic_d:,.2f} ({detalle_ef_str}) | {detalle_rec_txt}
                 </div>
             </div>
             """,
@@ -990,6 +1060,12 @@ def _render_dias_y_recursos_evento(
                 "modulos": modulos_d,
                 "jefes_por_mod": jefes_d,
                 "subs_por_mod": subs_d,
+                "jefes_simples": jefes_simple,
+                "subs_simples": subs_simple,
+                "jefes_dobles": jefes_doble,
+                "subs_dobles": subs_doble,
+                "jefes_triples": jefes_triple,
+                "subs_triples": subs_triple,
                 "total_jefes": sum(jefes_d),
                 "total_subs": sum(subs_d),
                 "monto_adicionales": monto_adic_d,
@@ -1030,7 +1106,7 @@ def _render_dias_y_recursos_evento(
             <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">💰 MONTO TOTAL UNIFICADO ({cant_dias} {'DÍAS' if cant_dias > 1 else 'DÍA'})</div>
             <div class="monto-total">${total_unificado:,.2f}</div>
             <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
-                Adicionales: ${total_adic:,.2f} | Combustible: ${total_comb_solo:,.2f} | Canon Recursos: ${total_canon:,.2f} | Efectivos: {total_jefes + total_subs} | Móviles: {total_moviles} | Motos: {total_motos}
+                Adicionales: ${total_adic:,.2f} | Combustible: ${total_comb_solo:,.2f} | Canon Recursos: ${total_canon:,.2f} | Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} Conv.) | Móviles: {total_moviles} | Motos: {total_motos}
             </div>
         </div>
         """,
@@ -1081,9 +1157,18 @@ def _construir_resumen_preview_evento(
             rec_items.append(f"Canon {d['total_unidades']} u. × {d['modulos']} mód.: ${d['monto_canon']:,.2f}")
         rec_str = (" | " + " + ".join(rec_items) + f" (Total Rec.: ${d['monto_combustible']:,.2f})") if rec_items else ""
 
+        turnos_ef = []
+        if (d.get("jefes_triples", 0) + d.get("subs_triples", 0)) > 0:
+            turnos_ef.append(f"Triple: {d['jefes_triples']} Jefe + {d['subs_triples']} Conv.")
+        if (d.get("jefes_dobles", 0) + d.get("subs_dobles", 0)) > 0:
+            turnos_ef.append(f"Doble: {d['jefes_dobles']} Jefe + {d['subs_dobles']} Conv.")
+        if (d.get("jefes_simples", 0) + d.get("subs_simples", 0)) > 0:
+            turnos_ef.append(f"Simple: {d['jefes_simples']} Jefe + {d['subs_simples']} Conv.")
+        ef_str = " | ".join(turnos_ef) if turnos_ef else f"{d['total_jefes']} Jefes + {d['total_subs']} Conv."
+
         lineas_dias.append(
             f"• <b>Día {d['num_dia']} ({d['fecha_str']}){etq_sub}:</b> {d['horario_str']} | "
-            f"{d['total_jefes']} Jefes + {d['total_subs']} Subalt. (${d['monto_adicionales']:,.2f}){rec_str}"
+            f"{ef_str} (${d['monto_adicionales']:,.2f}){rec_str}"
         )
     bloque_dias_html = "<br>".join(lineas_dias)
     obs_txt = observaciones.strip() if observaciones and observaciones.strip() else "Sin observaciones"
@@ -1253,7 +1338,7 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     if obs_texto:
         fila_completa("Observaciones", obs_texto)
 
-    seccion_titulo("2. RECURSOS HUMANOS (MODULOS ASIGNADOS)")
+    seccion_titulo("2. RECURSOS HUMANOS (SERVICIOS ASIGNADOS)")
 
     total_adic_evento = 0.0
     total_rec_evento = 0.0
@@ -1277,13 +1362,20 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
 
         j_d = int(_parsear_monto(r_dia.get("Cant Jefes", 0), 0))
         s_d = int(_parsear_monto(r_dia.get("Cant Subalternos", 0), 0))
+        j_tri = int(_parsear_monto(r_dia.get("Jefes Triples", 0), 0))
+        s_tri = int(_parsear_monto(r_dia.get("Subalternos Triples", 0), 0))
+        j_dob = int(_parsear_monto(r_dia.get("Jefes Dobles", 0), 0))
+        s_dob = int(_parsear_monto(r_dia.get("Subalternos Dobles", 0), 0))
+        j_sim = int(_parsear_monto(r_dia.get("Jefes Simples", 0), 0))
+        s_sim = int(_parsear_monto(r_dia.get("Subalternos Simples", 0), 0))
+
         mov_d = int(_parsear_monto(r_dia.get("Cant Moviles", 0), 0))
         km_mov_d = _parsear_monto(r_dia.get("Km Movil", 0), 0.0)
         lit_d = _parsear_monto(r_dia.get("Litros Combustible", 0), 0.0)
         mot_d = int(_parsear_monto(r_dia.get("Cant Motos", 0), 0))
         km_mot_d = _parsear_monto(r_dia.get("Km Motos", 0), 0.0)
         lit_nafta_d = _parsear_monto(r_dia.get("Litros Nafta", 0), 0.0)
-        mod_d = int(_parsear_monto(r_dia.get("Modulos", 1), 1))
+        mod_d = int(_parsear_monto(r_dia.get("Modulos", r_dia.get("Módulos", 1)), 1))
 
         total_jefes_ev += j_d
         total_subs_ev += s_d
@@ -1304,18 +1396,29 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
         pdf.cell(190, 6, encabezado_dia, 1, 1, "L", True)
 
         pdf.set_fill_color(240, 244, 248)
-        pdf.cell(95, 6, " Modulo (Orden Mayor a Menor)", 1, 0, "L", True)
+        pdf.cell(95, 6, " Tipo de Servicio (Orden Mayor a Menor)", 1, 0, "L", True)
         pdf.cell(47.5, 6, " Jefes", 1, 0, "L", True)
-        pdf.cell(47.5, 6, " Subalternos", 1, 1, "L", True)
+        pdf.cell(47.5, 6, " Convencionales", 1, 1, "L", True)
 
         pdf.set_font("helvetica", "", 8.5)
-        pdf.cell(95, 6, f" {_etiqueta_modulo_pdf(mod_d)}", 1, 0, "L")
-        pdf.cell(47.5, 6, f" {j_d}", 1, 0, "L")
-        pdf.cell(47.5, 6, f" {s_d}", 1, 1, "L")
+        filas_turnos = []
+        if (j_tri + s_tri) > 0:
+            filas_turnos.append(("Servicio Triple (12h)", j_tri, s_tri))
+        if (j_dob + s_dob) > 0:
+            filas_turnos.append(("Servicio Doble (8h)", j_dob, s_dob))
+        if (j_sim + s_sim) > 0:
+            filas_turnos.append(("Servicio Simple (4h)", j_sim, s_sim))
+        if not filas_turnos:
+            filas_turnos.append((f"Servicio {_etiqueta_modulo_pdf(mod_d)}", j_d, s_d))
+
+        for etq_t, jt_v, st_v in filas_turnos:
+            pdf.cell(95, 6, f" {etq_t}", 1, 0, "L")
+            pdf.cell(47.5, 6, f" {jt_v}", 1, 0, "L")
+            pdf.cell(47.5, 6, f" {st_v}", 1, 1, "L")
 
     fila_tabla(
         "Total Efectivos",
-        f"{total_jefes_ev + total_subs_ev} ({total_jefes_ev} J / {total_subs_ev} S)",
+        f"{total_jefes_ev + total_subs_ev} ({total_jefes_ev} J / {total_subs_ev} Conv.)",
         "Subtotal Adicionales",
         f"${total_adic_evento:,.2f}",
     )
@@ -1541,7 +1644,7 @@ def generar_pdf_consolidado(
     pdf.set_font("helvetica", "B", 8.5)
     resumen_txt = (
         f"   Servicios: {total_servicios}   |   "
-        f"Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} S)   |   "
+        f"Efectivos: {total_jefes + total_subs} ({total_jefes} J / {total_subs} C)   |   "
         f"Unidades: {total_moviles} mov / {total_motos} mot   |   "
         f"Adicionales: ${total_adicionales:,.2f}   |   "
         f"Recursos/Comb: ${total_combustible:,.2f}   |   "
@@ -1615,7 +1718,7 @@ def generar_pdf_consolidado(
             str(row.get(COL_TIPO_EV, "")),
             str(row.get(COL_UBI, "")),
             str(row.get(COL_HORARIO, "")),
-            f"{j_num}J/{s_num}S",
+            f"{j_num}J/{s_num}C",
             mov_txt,
             f"${desglose['adicionales']:,.2f}",
             f"${desglose['combustible']:,.2f}",
@@ -1635,7 +1738,7 @@ def generar_pdf_consolidado(
     pdf.set_font("helvetica", "B", 7.5)
     ancho_etiqueta = sum(w for _, w, _ in columnas_cfg[:6])
     pdf.cell(ancho_etiqueta, 6.5, _texto_pdf_seguro(f"TOTALES ({total_servicios} SERVICIOS)"), border=1, align="R", fill=True)
-    pdf.cell(columnas_cfg[6][1], 6.5, f"{total_jefes}J/{total_subs}S", border=1, align="C", fill=True)
+    pdf.cell(columnas_cfg[6][1], 6.5, f"{total_jefes}J/{total_subs}C", border=1, align="C", fill=True)
     pdf.cell(columnas_cfg[7][1], 6.5, f"{total_moviles}v/{total_motos}m", border=1, align="C", fill=True)
     pdf.cell(columnas_cfg[8][1], 6.5, f"${total_adicionales:,.2f}", border=1, align="R", fill=True)
     pdf.cell(columnas_cfg[9][1], 6.5, f"${total_combustible:,.2f}", border=1, align="R", fill=True)
@@ -1694,13 +1797,13 @@ def generar_pdf_consolidado(
             pdf.set_xy(x_ini, y_ini + alto_fila)
 
         fila_d("Regional / Dependencia", f"{row.get(COL_REGIONAL, '')} - {row.get(COL_DEP, '')}")
-        fila_d("Fecha y Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')} ({row.get('Horas', '')} hs / {row.get('Modulos', '')} mod.)")
+        fila_d("Fecha y Horario", f"{row.get(COL_FECHA, '')}  |  {row.get(COL_HORARIO, '')} ({row.get('Horas', '')} hs)")
         fila_d("Predio / Ubicacion", f"{row.get(COL_UBI, '')}")
         fila_d("Organizador", f"{row.get(COL_ORGANIZADOR, '')} (CUIL/CUIT: {row.get('CUIL Organizador', '')})")
         fila_d("Pagador / Facturacion", f"{row.get('Pagador', '')} (CUIL/CUIT: {row.get('CUIL Pagador', '')})")
         fila_d(
             "Personal y Adicionales",
-            f"Jefes: {row.get('Cant Jefes', 0)}  |  Subalternos: {row.get('Cant Subalternos', 0)}  |  Subtotal Adic.: ${desglose_row['adicionales']:,.2f}",
+            f"Jefes: {row.get('Cant Jefes', 0)}  |  Convencionales: {row.get('Cant Subalternos', 0)}  |  Subtotal Adic.: ${desglose_row['adicionales']:,.2f}",
         )
         cant_mov_row = int(_parsear_monto(row.get("Cant Moviles", 0), 0))
         km_mov_row = _parsear_monto(row.get("Km Movil", 0), 0.0)
@@ -1735,7 +1838,7 @@ def generar_pdf_consolidado(
                 pdf.cell(ancho_util_pagina, 6.5, _texto_pdf_seguro(f"  NÓMINA DE EFECTIVOS EN ASISTENCIA ({len(df_ef)})"), ln=True, fill=True)
                 pdf.set_text_color(0, 0, 0)
 
-                cols_ef = [("Jerarquía", 42), ("Apellido y Nombre", 95), ("DNI", 32), ("Turno / Módulo", 48), ("Hora Firma", 60)]
+                cols_ef = [("Jerarquía", 42), ("Apellido y Nombre", 95), ("DNI", 32), ("Servicio / Turno", 48), ("Hora Firma", 60)]
                 pdf.set_x(pdf.l_margin)
                 pdf.set_fill_color(230, 236, 245)
                 pdf.set_font("helvetica", "B", 8)
@@ -1963,10 +2066,10 @@ def _etiqueta_modulo_legible(valor_turno: str, cat: str) -> str:
     if raw:
         return raw
     if cat == "TRIPLE":
-        return "Módulo Triple (12h)"
+        return "Servicio Triple (12h)"
     if cat == "DOBLE":
-        return "Módulo Doble (8h)"
-    return "Módulo Simple (4h)"
+        return "Servicio Doble (8h)"
+    return "Servicio Simple (4h)"
 
 def generar_reporte_html(
     df_asist_ev,
@@ -2073,7 +2176,7 @@ def generar_reporte_html(
                     <th style="width: 135px;">Jerarquía</th>
                     <th>Apellido y Nombre</th>
                     <th style="width: 90px; text-align: center;">DNI</th>
-                    <th style="width: 120px; text-align: center;">Módulo</th>
+                    <th style="width: 120px; text-align: center;">Servicio</th>
                     <th style="width: 160px; text-align: center;">Firma Digital</th>
                 </tr>
             </thead>
@@ -2147,11 +2250,11 @@ def generar_reporte_html(
     """
 
     if not df_triples.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-triple'>MÓDULO TRIPLE (12h) - {len(df_triples)} efectivo(s)</div>{armar_tabla(df_triples, 'TRIPLE')}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo bg-triple'>SERVICIO TRIPLE (12h) - {len(df_triples)} efectivo(s)</div>{armar_tabla(df_triples, 'TRIPLE')}</div>"
     if not df_dobles.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-doble'>MÓDULO DOBLE (8h) - {len(df_dobles)} efectivo(s)</div>{armar_tabla(df_dobles, 'DOBLE')}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo bg-doble'>SERVICIO DOBLE (8h) - {len(df_dobles)} efectivo(s)</div>{armar_tabla(df_dobles, 'DOBLE')}</div>"
     if not df_simples.empty:
-        html += f"<div class='seccion-box'><div class='seccion-titulo bg-simple'>MÓDULO SIMPLE (4h) - {len(df_simples)} efectivo(s)</div>{armar_tabla(df_simples, 'SIMPLE')}</div>"
+        html += f"<div class='seccion-box'><div class='seccion-titulo bg-simple'>SERVICIO SIMPLE (4h) - {len(df_simples)} efectivo(s)</div>{armar_tabla(df_simples, 'SIMPLE')}</div>"
     if not df_otros.empty:
         html += f"<div class='seccion-box'><div class='seccion-titulo' style='background: #555;'>ASISTENCIA REGISTRADA - {len(df_otros)} efectivo(s)</div>{armar_tabla(df_otros, 'OTRO')}</div>"
 
@@ -2469,7 +2572,7 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
 
         dias_lista = resumen_dias_calc["dias"]
         if any((d["total_jefes"] + d["total_subs"]) <= 0 for d in dias_lista):
-            str_lit.error("Cada día del evento debe tener al menos 1 efectivo asignado (Jefe o Subalterno).")
+            str_lit.error("Cada día del evento debe tener al menos 1 efectivo asignado (Jefe o Convencional).")
             return
 
         for d in dias_lista:
@@ -2532,6 +2635,12 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
                     "modulos": d["modulos"],
                     "cant_jefes": d["total_jefes"],
                     "cant_subalternos": d["total_subs"],
+                    "jefes_simples": d["jefes_simples"],
+                    "subalternos_simples": d["subs_simples"],
+                    "jefes_dobles": d["jefes_dobles"],
+                    "subalternos_dobles": d["subs_dobles"],
+                    "jefes_triples": d["jefes_triples"],
+                    "subalternos_triples": d["subs_triples"],
                     "cant_moviles": d["cant_moviles"],
                     "km_movil": d["km_moviles"],
                     "precio_litro_combustible": d["precio_diesel"],
@@ -2992,7 +3101,7 @@ def vista_admin():
                             with c_em1:
                                 e_jefes = str_lit.number_input("Cant. Jefes", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Jefes", 0), 0)))
                             with c_em2:
-                                e_subs = str_lit.number_input("Cant. Subalternos", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Subalternos", 0), 0)))
+                                e_subs = str_lit.number_input("Cant. Convencionales", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Subalternos", 0), 0)))
                             with c_em3:
                                 e_moviles = str_lit.number_input("Cant. Móviles", min_value=0, value=int(_parsear_monto(row_sel.get("Cant Moviles", 0), 0)))
                             with c_em4:
@@ -3254,9 +3363,9 @@ def vista_admin():
             with str_lit.form("form_tarifas_config"):
                 ct1, ct2 = str_lit.columns(2)
                 with ct1:
-                    val_jefe = str_lit.number_input("Módulo Oficial Jefe ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_jefe"]), format="%.2f")
+                    val_jefe = str_lit.number_input("Servicio Simple Oficial Jefe ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_jefe"]), format="%.2f")
                 with ct2:
-                    val_sub = str_lit.number_input("Módulo Personal Subalterno ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_sub"]), format="%.2f")
+                    val_sub = str_lit.number_input("Servicio Simple Convencional ($)", min_value=0.0, step=500.0, value=float(tarifas_curr["precio_sub"]), format="%.2f")
 
                 ct3, ct4, ct5 = str_lit.columns(3)
                 with ct3:
@@ -3272,7 +3381,7 @@ def vista_admin():
                         registrar_auditoria(
                             nombre_efectivo,
                             "Actualización de Tarifas",
-                            f"Jefe: ${val_jefe:,.2f} | Sub: ${val_sub:,.2f} | Diesel: ${val_comb:,.2f} | Nafta: ${val_nafta:,.2f} | Canon: ${val_canon:,.2f}",
+                            f"Jefe: ${val_jefe:,.2f} | Conv: ${val_sub:,.2f} | Diesel: ${val_comb:,.2f} | Nafta: ${val_nafta:,.2f} | Canon: ${val_canon:,.2f}",
                         )
                         str_lit.rerun()
                     else:
@@ -3281,7 +3390,7 @@ def vista_admin():
             tarifas_curr = cargar_parametros_tarifas()
             str_lit.info(
                 f"Tarifas globales vigentes: **Jefe:** ${tarifas_curr['precio_jefe']:,.2f} | "
-                f"**Subalterno:** ${tarifas_curr['precio_sub']:,.2f} | "
+                f"**Convencional:** ${tarifas_curr['precio_sub']:,.2f} | "
                 f"**Infinia Diesel:** ${tarifas_curr['precio_combustible']:,.2f}/L | "
                 f"**Nafta Infinia:** ${tarifas_curr['precio_nafta']:,.2f}/L | "
                 f"**Canon Recurso:** ${tarifas_curr['precio_canon_recurso']:,.2f}/mód."
