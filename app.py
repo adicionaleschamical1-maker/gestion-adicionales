@@ -19,6 +19,11 @@ from fpdf import FPDF
 from io import BytesIO
 from PIL import Image
 
+try:
+    import fitz  # PyMuPDF para convertir PDFs adjuntos a imágenes en los reportes
+except ImportError:
+    fitz = None
+
 # --- CONFIGURACIÓN DE PÁGINA ---
 str_lit.set_page_config(page_title="UR V - Servicios Adicionales", layout="wide", page_icon="👮‍♂️")
 
@@ -808,6 +813,7 @@ def _render_dias_y_recursos_evento(
     km_sugerido: float = 0.0,
     tarifas: dict = None,
     key_prefix: str = "ev",
+    puede_ver_tarifas: bool = False,
 ) -> dict:
     if tarifas is None:
         tarifas = cargar_parametros_tarifas()
@@ -817,68 +823,75 @@ def _render_dias_y_recursos_evento(
     p_nafta_def = float(tarifas.get("precio_nafta", PRECIO_NAFTA_DEFAULT))
     p_canon_def = float(tarifas.get("precio_canon_recurso", PRECIO_CANON_RECURSO_DEFAULT))
 
-    str_lit.markdown("---")
-    with str_lit.expander("⛽ Tarifas de Recursos y Combustible (Valores de Referencia)", expanded=False):
-        ct_r1, ct_r2, ct_r3 = str_lit.columns(3)
-        with ct_r1:
-            precio_diesel = str_lit.number_input(
-                "Infinia Diesel ($/L - Móviles)",
-                min_value=0.0,
-                step=10.0,
-                value=p_diesel_def,
-                format="%.2f",
-                key=f"{key_prefix}_precio_diesel_{counter}",
-            )
-        with ct_r2:
-            precio_nafta = str_lit.number_input(
-                "Nafta Infinia ($/L - Motos)",
-                min_value=0.0,
-                step=10.0,
-                value=p_nafta_def,
-                format="%.2f",
-                key=f"{key_prefix}_precio_nafta_{counter}",
-            )
-        with ct_r3:
-            precio_canon = str_lit.number_input(
-                "Canon por Unidad ($ / mód. 4h)",
-                min_value=0.0,
-                step=500.0,
-                value=p_canon_def,
-                format="%.2f",
-                key=f"{key_prefix}_precio_canon_{counter}",
-            )
+    if puede_ver_tarifas:
+        str_lit.markdown("---")
+        with str_lit.expander("⛽ Tarifas de Recursos y Combustible (Valores de Referencia)", expanded=False):
+            ct_r1, ct_r2, ct_r3 = str_lit.columns(3)
+            with ct_r1:
+                precio_diesel = str_lit.number_input(
+                    "Infinia Diesel ($/L - Móviles)",
+                    min_value=0.0,
+                    step=10.0,
+                    value=p_diesel_def,
+                    format="%.2f",
+                    key=f"{key_prefix}_precio_diesel_{counter}",
+                )
+            with ct_r2:
+                precio_nafta = str_lit.number_input(
+                    "Nafta Infinia ($/L - Motos)",
+                    min_value=0.0,
+                    step=10.0,
+                    value=p_nafta_def,
+                    format="%.2f",
+                    key=f"{key_prefix}_precio_nafta_{counter}",
+                )
+            with ct_r3:
+                precio_canon = str_lit.number_input(
+                    "Canon por Unidad ($ / mód. 4h)",
+                    min_value=0.0,
+                    step=500.0,
+                    value=p_canon_def,
+                    format="%.2f",
+                    key=f"{key_prefix}_precio_canon_{counter}",
+                )
+    else:
+        precio_diesel = p_diesel_def
+        precio_nafta = p_nafta_def
+        precio_canon = p_canon_def
 
     dias_config = []
     for idx_dia in range(1, cant_dias + 1):
-        etiqueta_dia = f"Día {idx_dia}" if cant_dias > 1 else "Jornada del Servicio"
+        es_multidia = cant_dias > 1
+        etiqueta_dia = f"Día {idx_dia}" if es_multidia else "Datos del Servicio"
+        sufijo_campo = f" (Día {idx_dia})" if es_multidia else ""
         str_lit.markdown("---")
         str_lit.markdown(f"### 📅 {etiqueta_dia}")
 
         c_f1, c_f2, c_f3 = str_lit.columns(3)
         with c_f1:
             f_dia = str_lit.date_input(
-                f"Fecha ({etiqueta_dia})",
+                f"Fecha{sufijo_campo}",
                 value=datetime.date.today() + datetime.timedelta(days=idx_dia - 1),
                 format="DD/MM/YYYY",
                 key=f"{key_prefix}_fecha_{idx_dia}_{counter}",
             )
         with c_f2:
             h_ini_dia = str_lit.time_input(
-                f"Hora Inicio ({etiqueta_dia})",
+                f"Hora Inicio{sufijo_campo}",
                 value=datetime.time(8, 0),
                 key=f"{key_prefix}_hini_{idx_dia}_{counter}",
             )
         with c_f3:
             h_fin_dia = str_lit.time_input(
-                f"Hora Fin ({etiqueta_dia})",
+                f"Hora Fin{sufijo_campo}",
                 value=datetime.time(12, 0),
                 key=f"{key_prefix}_hfin_{idx_dia}_{counter}",
             )
 
         subtipo_dia = ""
-        if cant_dias > 1:
+        if es_multidia:
             subtipo_dia = str_lit.text_input(
-                f"Detalle / Etapa ({etiqueta_dia})",
+                f"Detalle / Etapa (Día {idx_dia})",
                 placeholder="Ej. Prime Diurno, Tramo Nocturno, Jornada 1...",
                 key=f"{key_prefix}_subtipo_{idx_dia}_{counter}",
             )
@@ -896,7 +909,7 @@ def _render_dias_y_recursos_evento(
             c_t1, c_t2 = str_lit.columns(2)
             with c_t1:
                 jefes_triple = int(str_lit.number_input(
-                    f"Jefe Triple (12h) ({etiqueta_dia})",
+                    f"Jefe Triple (12h){sufijo_campo}",
                     min_value=0,
                     step=1,
                     value=0,
@@ -904,7 +917,7 @@ def _render_dias_y_recursos_evento(
                 ))
             with c_t2:
                 subs_triple = int(str_lit.number_input(
-                    f"Convencional Triple (12h) ({etiqueta_dia})",
+                    f"Convencional Triple (12h){sufijo_campo}",
                     min_value=0,
                     step=1,
                     value=0,
@@ -915,7 +928,7 @@ def _render_dias_y_recursos_evento(
             c_d1, c_d2 = str_lit.columns(2)
             with c_d1:
                 jefes_doble = int(str_lit.number_input(
-                    f"Jefe Doble (8h) ({etiqueta_dia})",
+                    f"Jefe Doble (8h){sufijo_campo}",
                     min_value=0,
                     step=1,
                     value=0,
@@ -923,7 +936,7 @@ def _render_dias_y_recursos_evento(
                 ))
             with c_d2:
                 subs_doble = int(str_lit.number_input(
-                    f"Convencional Doble (8h) ({etiqueta_dia})",
+                    f"Convencional Doble (8h){sufijo_campo}",
                     min_value=0,
                     step=1,
                     value=0,
@@ -933,7 +946,7 @@ def _render_dias_y_recursos_evento(
         c_s1, c_s2 = str_lit.columns(2)
         with c_s1:
             jefes_simple = int(str_lit.number_input(
-                f"Jefe Simple (4h) ({etiqueta_dia})",
+                f"Jefe Simple (4h){sufijo_campo}",
                 min_value=0,
                 step=1,
                 value=0,
@@ -941,7 +954,7 @@ def _render_dias_y_recursos_evento(
             ))
         with c_s2:
             subs_simple = int(str_lit.number_input(
-                f"Convencional Simple (4h) ({etiqueta_dia})",
+                f"Convencional Simple (4h){sufijo_campo}",
                 min_value=0,
                 step=1,
                 value=0,
@@ -953,7 +966,7 @@ def _render_dias_y_recursos_evento(
         subs_d = [subs_simple, subs_doble, subs_triple]
         monto_adic_d = calcular_monto_total(jefes_d, subs_d, p_jefe, p_sub)
 
-        str_lit.markdown(f"**🚓 Asignación de Recursos Logísticos ({etiqueta_dia})**")
+        str_lit.markdown(f"**🚓 Asignación de Recursos Logísticos{sufijo_campo}**")
         key_km_mov = f"{key_prefix}_km_mov_{idx_dia}_{counter}"
         key_km_mot = f"{key_prefix}_km_mot_{idx_dia}_{counter}"
         key_km_sync = f"{key_prefix}_km_sync_{idx_dia}_{counter}"
@@ -968,14 +981,14 @@ def _render_dias_y_recursos_evento(
                 str_lit.markdown("**🚙 Móviles (Camioneta / Auto)**")
                 str_lit.caption("Consumo: 1 L Infinia Diesel c/ 5 km")
                 mov_d = str_lit.number_input(
-                    f"Cant. Móviles ({etiqueta_dia})",
+                    f"Cant. Móviles{sufijo_campo}",
                     min_value=0,
                     step=1,
                     value=0,
                     key=f"{key_prefix}_mov_{idx_dia}_{counter}",
                 )
                 km_mov_d = str_lit.number_input(
-                    f"Km ida y vuelta Móvil ({etiqueta_dia})",
+                    f"Km ida y vuelta Móvil{sufijo_campo}",
                     min_value=0.0,
                     step=1.0,
                     value=float(km_sugerido) if km_sugerido > 0 else 0.0,
@@ -988,14 +1001,14 @@ def _render_dias_y_recursos_evento(
                 str_lit.markdown("**🏍️ Motocicletas**")
                 str_lit.caption("Consumo: 1 L Nafta Infinia c/ 10 km")
                 mot_d = str_lit.number_input(
-                    f"Cant. Motos ({etiqueta_dia})",
+                    f"Cant. Motos{sufijo_campo}",
                     min_value=0,
                     step=1,
                     value=0,
                     key=f"{key_prefix}_mot_{idx_dia}_{counter}",
                 )
                 km_mot_d = str_lit.number_input(
-                    f"Km ida y vuelta Moto ({etiqueta_dia})",
+                    f"Km ida y vuelta Moto{sufijo_campo}",
                     min_value=0.0,
                     step=1.0,
                     value=float(km_sugerido) if km_sugerido > 0 else 0.0,
@@ -1036,10 +1049,11 @@ def _render_dias_y_recursos_evento(
             partes_ef_txt.append(f"Simple: {jefes_simple} J / {subs_simple} Conv.")
         detalle_ef_str = " | ".join(partes_ef_txt) if partes_ef_txt else "0 efectivos"
 
+        titulo_sub_box = f"SUBTOTAL DÍA {idx_dia}" if es_multidia else "SUBTOTAL DEL SERVICIO"
         str_lit.markdown(
             f"""
             <div class="monto-box" style="margin-top: 6px; margin-bottom: 8px; border-left-color: #003366;">
-                <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">SUBTOTAL {etiqueta_dia.upper()} ({f_dia.strftime('%d/%m/%Y')})</div>
+                <div style="font-size: 0.72rem; color: #64748b; font-weight: 600;">{titulo_sub_box} ({f_dia.strftime('%d/%m/%Y')})</div>
                 <div style="font-size: 1.1rem; font-weight: 700; color: #002060;">${subtotal_d:,.2f}</div>
                 <div style="font-size: 0.72rem; color: #475569; margin-top: 2px;">
                     Adicionales: ${monto_adic_d:,.2f} ({detalle_ef_str}) | {detalle_rec_txt}
@@ -1166,8 +1180,9 @@ def _construir_resumen_preview_evento(
             turnos_ef.append(f"Simple: {d['jefes_simples']} Jefe + {d['subs_simples']} Conv.")
         ef_str = " | ".join(turnos_ef) if turnos_ef else f"{d['total_jefes']} Jefes + {d['total_subs']} Conv."
 
+        prefijo_dia = f"Día {d['num_dia']} ({d['fecha_str']}){etq_sub}" if cant_dias > 1 else f"Fecha ({d['fecha_str']})"
         lineas_dias.append(
-            f"• <b>Día {d['num_dia']} ({d['fecha_str']}){etq_sub}:</b> {d['horario_str']} | "
+            f"• <b>{prefijo_dia}:</b> {d['horario_str']} | "
             f"{ef_str} (${d['monto_adicionales']:,.2f}){rec_str}"
         )
     bloque_dias_html = "<br>".join(lineas_dias)
@@ -1202,8 +1217,42 @@ def descargar_imagen_drive(url: str):
         file_bytes = BytesIO(request.execute())
         return file_bytes
     except Exception as e:
-        logger.error(f"Error descargando imagen de Drive ({file_id}): {e}")
+        logger.error(f"Error descargando archivo de Drive ({file_id}): {e}")
         return None
+
+def extraer_imagenes_adjunto_drive(url: str, max_paginas_pdf: int = 3) -> list[Image.Image]:
+    """Devuelve lista de imágenes PIL desde Drive, ya sea archivo imagen (JPG/PNG) o PDF renderizado."""
+    raw_io = descargar_imagen_drive(url)
+    if not raw_io:
+        return []
+    raw_bytes = raw_io.getvalue()
+    if not raw_bytes:
+        return []
+
+    # Detectar si el archivo descargado es un PDF (%PDF)
+    if raw_bytes[:5] == b"%PDF-" and fitz is not None:
+        imagenes_pdf = []
+        try:
+            doc = fitz.open(stream=raw_bytes, filetype="pdf")
+            for idx_p in range(min(len(doc), max_paginas_pdf)):
+                page = doc[idx_p]
+                pix = page.get_pixmap(dpi=180, alpha=False)
+                img_p = Image.open(BytesIO(pix.tobytes("png"))).convert("RGB")
+                imagenes_pdf.append(img_p)
+            doc.close()
+        except Exception as e:
+            logger.error(f"Error renderizando PDF adjunto a imagen: {e}")
+        return imagenes_pdf
+
+    # Si no es PDF, intentar abrir como imagen estándar
+    try:
+        img = Image.open(BytesIO(raw_bytes))
+        if img.mode in ("RGBA", "P", "LA"):
+            img = img.convert("RGB")
+        return [img]
+    except Exception as e:
+        logger.error(f"Error abriendo imagen adjunta: {e}")
+        return []
 
 def generar_url_asistencia_servicio(id_servicio: str) -> str:
     base = str(URL_APPS_SCRIPT or "").strip()
@@ -1494,34 +1543,33 @@ def generar_pdf_servicio(row: pd.Series, df_todos: pd.DataFrame = None) -> str:
     def incrustar_imagen(titulo, url):
         if not url or not str(url).startswith("http"):
             return
-        img_data = descargar_imagen_drive(url)
-        if not img_data:
+        imagenes = extraer_imagenes_adjunto_drive(url)
+        if not imagenes:
             return
-        try:
-            img = Image.open(img_data)
-            if img.mode in ("RGBA", "P"):
-                img = img.convert("RGB")
-            pdf.add_page()
-            pdf.set_font("helvetica", "B", 12)
-            pdf.set_text_color(0, 32, 96)
-            pdf.cell(0, 10, f"ANEXO: {_limpiar_pdf_indiv(titulo).upper()}", ln=True, align="center")
-            pdf.ln(5)
-            ancho_max = 190
-            ancho_img, alto_img = img.size
-            proporcion = alto_img / ancho_img
-            alto_render = ancho_max * proporcion
-            if alto_render > 250:
-                alto_render = 250
-                ancho_max = alto_render / proporcion
-            x = (210 - ancho_max) / 2
-            tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-            img.save(tmp_img.name, format="JPEG")
-            pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render)
-            os.unlink(tmp_img.name)
-        except Exception as e:
-            logger.error(f"Error incrustando imagen: {e}")
-            pdf.set_font("helvetica", "I", 10)
-            pdf.cell(0, 10, " [ No se pudo incrustar la imagen ] ", ln=True, align="center")
+        for num_pag, img in enumerate(imagenes, start=1):
+            try:
+                pdf.add_page()
+                pdf.set_font("helvetica", "B", 12)
+                pdf.set_text_color(0, 32, 96)
+                suf_pag = f" (PAG. {num_pag}/{len(imagenes)})" if len(imagenes) > 1 else ""
+                pdf.cell(0, 10, f"ANEXO: {_limpiar_pdf_indiv(titulo).upper()}{suf_pag}", ln=True, align="center")
+                pdf.ln(5)
+                ancho_max = 190
+                ancho_img, alto_img = img.size
+                proporcion = alto_img / ancho_img
+                alto_render = ancho_max * proporcion
+                if alto_render > 250:
+                    alto_render = 250
+                    ancho_max = alto_render / proporcion
+                x = (210 - ancho_max) / 2
+                tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                img.save(tmp_img.name, format="JPEG", quality=88)
+                pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render)
+                os.unlink(tmp_img.name)
+            except Exception as e:
+                logger.error(f"Error incrustando imagen/PDF en reporte: {e}")
+                pdf.set_font("helvetica", "I", 10)
+                pdf.cell(0, 10, " [ No se pudo incrustar el documento ] ", ln=True, align="center")
 
     if url_comp.startswith("http"):
         incrustar_imagen("Comprobante de Pago", url_comp)
@@ -1907,33 +1955,32 @@ def generar_pdf_consolidado(
         for tit_doc, url_doc in docs_srv:
             if not url_doc.startswith("http"):
                 continue
-            img_data = descargar_imagen_drive(url_doc)
-            if not img_data:
+            imagenes_doc = extraer_imagenes_adjunto_drive(url_doc)
+            if not imagenes_doc:
                 continue
-            try:
-                img = Image.open(img_data)
-                if img.mode in ("RGBA", "P"):
-                    img = img.convert("RGB")
-                pdf.add_page()
-                pdf.set_font("helvetica", "B", 11)
-                pdf.set_text_color(0, 32, 96)
-                pdf.cell(ancho_util_pagina, 8, _texto_pdf_seguro(f"ANEXO {id_srv}: {tit_doc.upper()}"), ln=True, align="C")
-                pdf.ln(3)
-                ancho_max = 265.0
-                alto_max = 175.0
-                ancho_img, alto_img = img.size
-                proporcion = alto_img / ancho_img
-                alto_render = ancho_max * proporcion
-                if alto_render > alto_max:
-                    alto_render = alto_max
-                    ancho_max = alto_render / proporcion
-                x = (297.0 - ancho_max) / 2.0
-                tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-                img.save(tmp_img.name, format="JPEG")
-                pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render)
-                os.unlink(tmp_img.name)
-            except Exception as e:
-                logger.error(f"Error incrustando anexo en consolidado ({id_srv} - {tit_doc}): {e}")
+            for num_pag, img in enumerate(imagenes_doc, start=1):
+                try:
+                    pdf.add_page()
+                    pdf.set_font("helvetica", "B", 11)
+                    pdf.set_text_color(0, 32, 96)
+                    suf_pag = f" (PÁG. {num_pag}/{len(imagenes_doc)})" if len(imagenes_doc) > 1 else ""
+                    pdf.cell(ancho_util_pagina, 8, _texto_pdf_seguro(f"ANEXO {id_srv}: {tit_doc.upper()}{suf_pag}"), ln=True, align="C")
+                    pdf.ln(3)
+                    ancho_max = 265.0
+                    alto_max = 175.0
+                    ancho_img, alto_img = img.size
+                    proporcion = alto_img / ancho_img
+                    alto_render = ancho_max * proporcion
+                    if alto_render > alto_max:
+                        alto_render = alto_max
+                        ancho_max = alto_render / proporcion
+                    x = (297.0 - ancho_max) / 2.0
+                    tmp_img = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+                    img.save(tmp_img.name, format="JPEG", quality=88)
+                    pdf.image(tmp_img.name, x=x, y=pdf.get_y(), w=ancho_max, h=alto_render)
+                    os.unlink(tmp_img.name)
+                except Exception as e:
+                    logger.error(f"Error incrustando anexo en consolidado ({id_srv} - {tit_doc}): {e}")
 
     tmp_pdf = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
     pdf.output(tmp_pdf.name)
@@ -2286,73 +2333,48 @@ def generar_reporte_html(
     html += "</div></body></html>"
     return html
 
-# --- COMPONENTE DE AUTOCOMPLETADO INTELIGENTE (POR DNI Y NOMBRE) ---
+# --- COMPONENTE DE AUTOCOMPLETADO DIRECTO POR DNI ---
 def render_autocompletado_persona(prefijo, titulo, df_memoria, counter):
     str_lit.markdown(f"**{titulo}**")
 
-    registros = []
+    mapa_por_dni = {}
     if not df_memoria.empty:
         for _, r in df_memoria.iterrows():
             dni_val = re.sub(r"\D", "", str(r.get("dni", ""))).strip()
             nom_val = str(r.get("nombre", "")).strip()
             cuil_val = re.sub(r"\D", "", str(r.get("cuil", ""))).strip()
-            if dni_val or nom_val or cuil_val:
-                registros.append({"dni": dni_val, "nombre": nom_val, "cuil": cuil_val})
+            if dni_val and (nom_val or cuil_val):
+                mapa_por_dni[dni_val] = {"nombre": nom_val, "cuil": cuil_val}
 
-    c_busq, c_sel = str_lit.columns([1, 1.6])
-    with c_busq:
-        dni_buscado = str_lit.text_input(
-            f"Buscar por DNI ({prefijo})",
-            placeholder="Escribí el DNI...",
-            max_chars=11,
-            key=f"busq_dni_{prefijo}_{counter}",
-        )
-    with c_sel:
-        opciones = ["➕ Cargar nuevo / Escribir manual"]
-        mapa_etiqueta = {}
-        for item in registros:
-            etq = f"DNI {item['dni'] or 'S/D'} — {item['nombre']} (CUIL: {item['cuil'] or 'S/D'})"
-            if etq not in mapa_etiqueta:
-                opciones.append(etq)
-                mapa_etiqueta[etq] = item
-
-        dni_limpio = re.sub(r"\D", "", dni_buscado).strip()
-        idx_def = 0
-        if dni_limpio:
-            for idx_op, etq in enumerate(opciones[1:], start=1):
-                if mapa_etiqueta[etq]["dni"].startswith(dni_limpio):
-                    idx_def = idx_op
-                    break
-
-        seleccion = str_lit.selectbox(
-            f"Coincidencias en base ({titulo})",
-            options=opciones,
-            index=idx_def,
-            key=f"sel_{prefijo}_{counter}",
-        )
-
-    key_last_sel = f"last_sel_{prefijo}_{counter}"
     k_dni = f"in_dni_{prefijo}_{counter}"
     k_nom = f"in_nom_{prefijo}_{counter}"
     k_cuil = f"in_cuil_{prefijo}_{counter}"
+    k_last_dni = f"last_dni_auto_{prefijo}_{counter}"
 
-    if str_lit.session_state.get(key_last_sel) != seleccion:
-        str_lit.session_state[key_last_sel] = seleccion
-        if seleccion in mapa_etiqueta:
-            datos_sel = mapa_etiqueta[seleccion]
-            str_lit.session_state[k_dni] = datos_sel["dni"]
-            str_lit.session_state[k_nom] = datos_sel["nombre"]
-            str_lit.session_state[k_cuil] = datos_sel["cuil"]
-        elif not str_lit.session_state.get(k_dni) and dni_limpio:
-            str_lit.session_state[k_dni] = dni_limpio
+    def _autocompletar_desde_dni():
+        dni_ing = re.sub(r"\D", "", str(str_lit.session_state.get(k_dni, ""))).strip()
+        if dni_ing and dni_ing != str_lit.session_state.get(k_last_dni, ""):
+            str_lit.session_state[k_last_dni] = dni_ing
+            if dni_ing in mapa_por_dni:
+                datos_enc = mapa_por_dni[dni_ing]
+                if datos_enc["nombre"]:
+                    str_lit.session_state[k_nom] = datos_enc["nombre"]
+                if datos_enc["cuil"]:
+                    str_lit.session_state[k_cuil] = datos_enc["cuil"]
 
     c1, c2, c3 = str_lit.columns([1, 1.5, 1.2])
     with c1:
-        dni_final = str_lit.text_input(f"DNI ({prefijo})", max_chars=11, key=k_dni)
+        dni_final = str_lit.text_input(
+            "DNI",
+            placeholder="Escribí el DNI...",
+            max_chars=11,
+            key=k_dni,
+            on_change=_autocompletar_desde_dni,
+        )
     with c2:
-        nombre_final = str_lit.text_input(f"Nombre y Apellido ({prefijo})", key=k_nom)
+        nombre_final = str_lit.text_input("Nombre y Apellido *", key=k_nom)
     with c3:
-        cuil_final = str_lit.text_input(f"CUIL / CUIT 11 dígitos ({prefijo})", max_chars=11, key=k_cuil)
+        cuil_final = str_lit.text_input("CUIL / CUIT (11 dígitos) *", max_chars=11, key=k_cuil)
 
     return nombre_final, cuil_final, dni_final
 
@@ -2455,9 +2477,9 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
     
     df_org = cargar_organizadores_df()
     df_pag = cargar_pagadores_df()
-    df_predios = cargar_predios_df()
     tarifas_act = cargar_parametros_tarifas()
     counter = str_lit.session_state.form_counter
+    puede_ver_tarifas = (rol_usuario == "Administrador" or es_super_admin())
 
     c_dur, c_fec_ini = str_lit.columns([1.4, 1])
     with c_dur:
@@ -2492,47 +2514,21 @@ def render_formulario_carga(regional_fija, dependencia_fija, rol_usuario, nombre
     with c1:
         tipo_ev = str_lit.text_input("Tipo de Evento *", placeholder="Ej. Rally, Baile, Fútbol", key=f"tipo_{counter}")
     with c2:
-        predios_dep = []
-        mapa_km_predio = {}
-        if not df_predios.empty and "predio" in df_predios.columns:
-            sub_p = df_predios
-            if "dependencia" in df_predios.columns:
-                sub_p_dep = df_predios[df_predios["dependencia"].astype(str).str.strip().str.lower() == str(dependencia_fija).strip().lower()]
-                if not sub_p_dep.empty:
-                    sub_p = sub_p_dep
-            for _, rp in sub_p.iterrows():
-                nom_p = str(rp.get("predio", "")).strip()
-                if nom_p and nom_p not in mapa_km_predio:
-                    predios_dep.append(nom_p)
-                    mapa_km_predio[nom_p] = _parsear_monto(rp.get("km_ida_vuelta", 0), 0.0)
-
-        opciones_predio = ["➕ Escribir nuevo predio / lugar"] + predios_dep
-        predio_sel = str_lit.selectbox(
-            "Predio / Lugar frecuente",
-            options=opciones_predio,
-            key=f"pred_sel_{counter}",
-        )
-        if predio_sel == "➕ Escribir nuevo predio / lugar":
-            predio = str_lit.text_input("Nombre del Predio / Lugar *", key=f"pred_{counter}")
-            km_sugerido_predio = 0.0
-        else:
-            predio = predio_sel
-            km_sugerido_predio = mapa_km_predio.get(predio_sel, 0.0)
-            if km_sugerido_predio > 0:
-                str_lit.caption(f"📍 Predio frecuente seleccionado (distancia habitual ida y vuelta: **{km_sugerido_predio:.1f} km**)")
+        predio = str_lit.text_input("Nombre del Predio / Lugar *", placeholder="Ej. Club Atlético, Anfiteatro...", key=f"pred_{counter}")
 
     str_lit.markdown("---")
-    org, cuil_org, _ = render_autocompletado_persona("org", "👤 Datos del Organizador del Evento *", df_org, counter)
+    org, cuil_org, _ = render_autocompletado_persona("org", "👤 Datos del Organizador del Evento", df_org, counter)
     str_lit.markdown("---")
-    pag, cuil_pag, _ = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago *", df_pag, counter)
+    pag, cuil_pag, _ = render_autocompletado_persona("pag", "💳 Datos de quien efectúa el Pago", df_pag, counter)
     str_lit.markdown("---")
 
     resumen_dias_calc = _render_dias_y_recursos_evento(
         counter=counter,
         cant_dias=cant_dias,
-        km_sugerido=km_sugerido_predio,
+        km_sugerido=0.0,
         tarifas=tarifas_act,
         key_prefix="carga",
+        puede_ver_tarifas=puede_ver_tarifas,
     )
 
     str_lit.markdown("### 📎 Documentación")
